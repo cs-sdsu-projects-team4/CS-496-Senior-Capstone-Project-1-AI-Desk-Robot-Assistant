@@ -1,0 +1,11 @@
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+.env
+.env.*
+training-data/private/
+.venv/
+vosk-model*/
+*.sqlite3
+*.sqlite3-*
