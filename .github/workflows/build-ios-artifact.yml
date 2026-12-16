@@ -1,0 +1,78 @@
+name: Build Talo iOS test artifact
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_type:
+        description: Simulator app or unsigned device archive (not directly installable)
+        required: true
+        default: simulator
+        type: choice
+        options:
+          - simulator
+          - unsigned-device
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      CI: 'true'
+      EXPO_PUBLIC_TALO_URL: ${{ vars.TALO_PUBLIC_URL }}
+      ARTIFACT_TYPE: ${{ inputs.artifact_type }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Check build tools
+        run: xcodebuild -version
+      - name: Install dependencies and validate source
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+      - name: Generate iOS project and install pods
+        run: npx expo prebuild --platform ios --clean
+      - name: Compile unsigned test application
+        run: |
+          if [ "$ARTIFACT_TYPE" = simulator ]; then
+            sdk=iphonesimulator
+            destination='generic/platform=iOS Simulator'
+          else
+            sdk=iphoneos
+            destination='generic/platform=iOS'
+          fi
+          xcodebuild -workspace ios/Talo.xcworkspace -scheme Talo \
+            -configuration Release -sdk "$sdk" -destination "$destination" \
+            -derivedDataPath "$RUNNER_TEMP/talo-ios" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build
+      - name: Package artifact with explicit signing status
+        run: |
+          mkdir -p "$RUNNER_TEMP/talo-artifact"
+          if [ "$ARTIFACT_TYPE" = simulator ]; then
+            ditto -c -k --sequesterRsrc --keepParent \
+              "$RUNNER_TEMP/talo-ios/Build/Products/Release-iphonesimulator/Talo.app" \
+              "$RUNNER_TEMP/talo-artifact/Talo-iOS-Simulator.zip"
+          else
+            mkdir -p "$RUNNER_TEMP/talo-artifact/Payload"
+            cp -R "$RUNNER_TEMP/talo-ios/Build/Products/Release-iphoneos/Talo.app" \
+              "$RUNNER_TEMP/talo-artifact/Payload/"
+            cd "$RUNNER_TEMP/talo-artifact"
+            zip -qry Talo-UNSIGNED.ipa Payload
+            rm -rf Payload
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Talo-iOS-${{ inputs.artifact_type }}
+          path: ${{ runner.temp }}/talo-artifact/
+          if-no-files-found: error
+          retention-days: 7

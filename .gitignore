@@ -11,3 +11,12 @@ vosk-model*/
 *.sqlite3-*
 .private/
 ollama-models/
+node_modules/
+.expo/
+mobile/android/
+mobile/ios/
+mobile/dist/
+*.apk
+*.aab
+*.ipa
+.playwright-mcp/

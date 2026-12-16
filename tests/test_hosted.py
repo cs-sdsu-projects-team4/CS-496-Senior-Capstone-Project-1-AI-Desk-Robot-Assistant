@@ -1,0 +1,114 @@
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch, Mock
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from hosted_app import create_app, stated_name
+
+USER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+USER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+ORIGIN = 'https://talo.example'
+
+class HostedTests(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app({'TESTING':True, 'SUPABASE_URL':'https://test.supabase.co',
+            'SUPABASE_PUBLISHABLE_KEY':'test-public-key', 'PUBLIC_ORIGIN':ORIGIN,
+            'OPENROUTER_API_KEY':'test-provider-key', 'GEMINI_API_KEY':''})
+        self.client = self.app.test_client()
+        self.client.set_cookie('talo_access','user-a-token',path='/api')
+
+    def response(self, data, status=200):
+        obj = Mock(status_code=status)
+        obj.json.return_value = data
+        obj.raise_for_status.return_value = None
+        return obj
+
+    def test_missing_session_never_calls_provider(self):
+        self.client.delete_cookie('talo_access',path='/api')
+        with patch('hosted_app.requests.request') as remote:
+            self.assertEqual(self.client.get('/api/history').status_code,401)
+            remote.assert_not_called()
+
+    def test_cross_site_posts_are_rejected_before_login_or_provider(self):
+        with patch('hosted_app.requests.request') as remote:
+            result=self.client.post('/api/chat',json={'message':'hi'},headers={'Origin':'https://other.example'})
+            self.assertEqual(result.status_code,403)
+            remote.assert_not_called()
+
+    def test_expired_session_rejected(self):
+        with patch('hosted_app.requests.request',return_value=self.response({},401)):
+            self.assertEqual(self.client.get('/api/history').status_code,401)
+
+    def test_history_is_scoped_to_verified_account_not_query_parameter(self):
+        with patch('hosted_app.requests.request',side_effect=[self.response({'id':USER_A}),self.response([])]) as remote:
+            result=self.client.get('/api/history?user_id='+USER_B)
+            self.assertEqual(result.status_code,200)
+            url=remote.call_args_list[1].args[1]
+            self.assertIn('user_id=eq.'+USER_A,url)
+            self.assertNotIn(USER_B,url)
+            self.assertEqual(remote.call_args_list[1].kwargs['headers']['Authorization'],'Bearer user-a-token')
+
+    def test_chat_uses_server_history_and_saves_verified_owner(self):
+        with patch('hosted_app.requests.request',side_effect=[self.response({'id':USER_A}),self.response([{'question':'My name is Davit','answer':'Hello Davit'}]),self.response([{'display_name':'Davit'}]),self.response({},201)]) as remote, patch('hosted_app.providers.bounded_cloud_reply',return_value='Your name is Davit.') as ai:
+            result=self.client.post('/api/chat',json={'message':'What is my name?','provider':'automatic','consent':True,'user_id':USER_B},headers={'Origin':ORIGIN})
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json['provider'],'openrouter')
+            self.assertEqual(ai.call_args.args[2][0]['text'],'My name is Davit')
+            self.assertIn('Davit', ai.call_args.args[3])
+            self.assertEqual(remote.call_args_list[-1].kwargs['json']['user_id'],USER_A)
+
+    def test_missing_consent_prevents_provider_call(self):
+        with patch('hosted_app.requests.request',return_value=self.response({'id':USER_A})),patch('hosted_app.providers.bounded_cloud_reply') as ai:
+            result=self.client.post('/api/chat',json={'message':'Hi'},headers={'Origin':ORIGIN})
+            self.assertEqual(result.status_code,400)
+            ai.assert_not_called()
+
+    def test_login_cookie_has_secure_flags_and_does_not_return_token(self):
+        with patch('hosted_app.requests.request',return_value=self.response({'access_token':'test-access','expires_in':3600})):
+            result=self.client.post('/api/login',json={'email':'demo@example.com','password':'test-only'},headers={'Origin':ORIGIN})
+            self.assertEqual(result.status_code,200)
+            self.assertNotIn('test-access',result.get_data(as_text=True))
+            for flag in ('Secure','HttpOnly','SameSite=Strict','Path=/api'):
+                self.assertIn(flag,result.headers['Set-Cookie'])
+
+    def test_preferred_name_survives_empty_recent_history(self):
+        with patch('hosted_app.requests.request',side_effect=[self.response({'id':USER_A}),self.response([]),self.response([{'display_name':'Davit'}]),self.response({},201)]), patch('hosted_app.providers.bounded_cloud_reply',return_value='Davit.') as ai:
+            result=self.client.post('/api/chat',json={'message':'What is my name?','consent':True},headers={'Origin':ORIGIN})
+            self.assertEqual(result.status_code,200)
+            self.assertIn('Davit',ai.call_args.args[3])
+
+    def test_profile_owner_is_verified_not_client_selected(self):
+        with patch('hosted_app.requests.request',side_effect=[self.response({'id':USER_A}),self.response({},201)]) as remote:
+            response=self.client.post('/api/profile',json={'display_name':'Davit','user_id':USER_B},headers={'Origin':ORIGIN})
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(remote.call_args.kwargs['json']['user_id'],USER_A)
+            self.assertEqual(remote.call_args.kwargs['headers']['Authorization'],'Bearer user-a-token')
+
+    def test_explicit_name_is_persisted_after_reply(self):
+        with patch('hosted_app.requests.request',side_effect=[self.response({'id':USER_A}),self.response([]),self.response({},201),self.response({},201)]) as remote, patch('hosted_app.providers.bounded_cloud_reply',return_value='Hello Davit.'):
+            result=self.client.post('/api/chat',json={'message':'My name is Davit','consent':True},headers={'Origin':ORIGIN})
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json['displayName'],'Davit')
+            self.assertIn('/rest/v1/talo_profiles',remote.call_args_list[2].args[1])
+            self.assertEqual(remote.call_args_list[2].kwargs['json'],{'user_id':USER_A,'display_name':'Davit'})
+
+    def test_name_extraction_requires_explicit_statement(self):
+        self.assertEqual(stated_name('Hello, my name is Davit.'),'Davit')
+        self.assertEqual(stated_name('მე მქვია დავითი'),'დავითი')
+        self.assertIsNone(stated_name('Call me later'))
+        self.assertIsNone(stated_name('Davit likes robots'))
+
+    def test_non_object_json_rejected(self):
+        self.assertEqual(self.client.post('/api/login',json=['invalid'],headers={'Origin':ORIGIN}).status_code,400)
+
+    def test_static_allowlist_does_not_expose_server_or_secrets(self):
+        for path in ('/hosted/../hosted_app.py','/server.py','/.env','/hosted/requirements-hosted.txt'):
+            self.assertEqual(self.client.get(path).status_code,404)
+
+    def test_local_model_is_not_offered_as_cloud_capability(self):
+        with patch('hosted_app.requests.request',return_value=self.response({'id':USER_A})):
+            response=self.client.post('/api/chat',json={'message':'hi','provider':'local','consent':True},headers={'Origin':ORIGIN})
+            self.assertEqual(response.status_code,400)
+
+if __name__ == '__main__':
+    unittest.main()

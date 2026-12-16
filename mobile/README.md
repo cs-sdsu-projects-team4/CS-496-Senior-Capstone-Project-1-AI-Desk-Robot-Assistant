@@ -1,0 +1,61 @@
+# Talo mobile companion
+
+Expo SDK 58 / React Native companion for Android and iOS. It renders the configured hosted Talo website in a restricted WebView. Account verification, saved history and AI provider secrets remain on the backend. This is a first companion shell, not a standalone offline AI or native voice implementation.
+
+Set the public website origin before exporting/building:
+
+```bash
+export EXPO_PUBLIC_TALO_URL=https://YOUR-TALO-SERVICE.onrender.com
+npm ci
+npx expo start
+```
+
+Only an HTTPS origin is accepted, without credentials, query, fragment or path. There is no guessed deployment URL. Without configuration, the app displays an HTTPS-address setup screen. Navigation outside that origin is blocked. Provider keys must never be embedded in the application.
+
+## Validation
+
+```bash
+npx tsc --noEmit
+npx expo lint
+npx expo-doctor
+```
+
+## Build profiles
+
+`eas.json` prepares an Android APK profile, an iOS Simulator profile, and a production profile. Expo account/project configuration is still required before cloud builds:
+
+```bash
+npx eas-cli@latest login
+npx eas-cli@latest build:configure
+npx eas-cli@latest build --platform android --profile preview
+npx eas-cli@latest build --platform ios --profile ios-simulator
+```
+
+An iOS Simulator build is not an installable iPhone IPA. A signed iPhone build needs the appropriate Apple signing credentials and device provisioning; App Store/TestFlight distribution requires the applicable Apple Developer membership. This Linux machine cannot perform a local Xcode build. No Apple signing credentials, Apple account or paid build service has been configured. No universal installable IPA has been produced.
+
+Real device testing must cover login cookies, session expiry, keyboard resizing, safe areas and browser voice support inside WebView. Microphone access is deliberately not requested by this initial companion. Use the existing local application for experimental offline speech and wake-name conversation mode.
+
+Sources: https://docs.expo.dev/versions/v58.0.0/sdk/webview/ and https://docs.expo.dev/build/setup/
+
+Dependency note: a scoped npm override updates `@expo/fingerprint`'s `minimatch` dependency to 11.0.13 to address reported moderate advisories without downgrading Expo. Re-run fingerprint generation, Expo Doctor and the full native bundle exports when updating this override.
+
+## Local Android test build
+
+The first local release-mode build succeeded on this machine using the existing JDK 17 (the default Java 21 installation was a runtime only). Gradle downloaded the required Android SDK 37 components using the already accepted SDK license. This uses the generated Expo debug signing key for capstone testing, not a store signing identity.
+
+```bash
+npx expo prebuild --platform android --no-install
+cd android
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk ANDROID_HOME="$HOME/Android/Sdk" \
+  ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=2
+```
+
+The setup screen now accepts a trusted team's HTTPS website address at runtime. It keeps the address for the current app session; a compiled `EXPO_PUBLIC_TALO_URL` can still provide the default. Entering an address does not provision hosting or bypass account login. The native wrapper has not implemented offline chat or a native microphone bridge.
+
+A manually triggered iOS workflow is included at `.github/workflows/build-ios-artifact.yml`. Its simulator archive needs a compatible Mac simulator. Its optional `Talo-UNSIGNED.ipa` is a build artifact for subsequent signing, not an immediately installable iPhone release. The workflow has not been run.
+
+The ARM64 test APK was installed successfully on the connected HONOR device and launched without Metro. It is debug-signed despite being compiled in release mode. The source and APK contain no provider credentials or Supabase secret. It currently opens setup because the real Talo hosting project has not yet been provisioned.
+
+The native setup screen was checked on the actual phone. It validates HTTPS origins, offers a keyboard Go action, and scrolls to keep setup controls reachable when the keyboard is open. The current website address is session-only. A successful native launch is not proof that a future cloud login, WebView voice service or robot connection has been tested.
+
+Final artifact: `../.private/builds/Talo-companion-arm64-test.apk` relative to the repository root, with a sibling SHA-256 file. The final merged Android manifest has INTERNET access plus Android's app-private receiver permission, with unused storage/overlay/vibration permissions removed. APK signature verification and on-phone installation passed. Provider keys are not included.

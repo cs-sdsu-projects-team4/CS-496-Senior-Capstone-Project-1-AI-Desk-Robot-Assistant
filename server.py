@@ -37,7 +37,7 @@ _speech_lock = threading.Lock()
 _voice = None
 _voice_name = None
 _voice_lock = threading.Lock()
-PUBLIC_FILES = {'/', '/index.html', '/style.css', '/app.js', '/translations.js'}
+PUBLIC_FILES = {'/', '/index.html', '/style.css', '/app.js', '/translations.js', '/robot-demo.html', '/robot-demo.js'}
 INSTRUCTION = 'Your name is Talo. You are a friendly desk robot assistant. Answer conversational questions in one to three short sentences unless the user asks for more detail. Be helpful and honest. Do not claim to control a robot, set reminders, or take actions unless a separate tool has confirmed them.'
 
 def history_connection():

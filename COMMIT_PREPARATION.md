@@ -15,3 +15,36 @@ A reasonable next step is a small hosted web service plus managed authentication
 Render has a free web-service tier that sleeps after inactivity and loses local files on restart or deployment, so SQLite there is not durable storage. Its free Postgres has a limited lifetime. Supabase can provide authentication and a database, but check its current free-tier limits and email delivery restrictions before choosing it. Hosting will also require binding to the provider's assigned port and network interface after authentication and security are implemented. Free tiers and quotas can change; verify current terms before setup.
 
 References: https://render.com/docs/free, https://render.com/docs/web-services, https://supabase.com/docs/guides/auth/auth-smtp
+
+## Hosted demo and mobile companion changes
+
+The hosted app now has its own Flask/Gunicorn entrypoint, Supabase authentication integration, private history migration, responsive English/Georgian UI, themes, browser spoken replies and a labeled robot simulator. It does not replace the local speech/model runtime. The Expo companion has Android APK and iOS build profiles; both native JavaScript bundles export. Real cloud account/provider integration remains blocked on project provisioning. A debug-signed Android companion APK has been built and installed on the connected phone; its setup screen accepts the future hosted HTTPS address. A manual iOS build workflow is prepared but has not run. See HOSTING.md and mobile/README.md.
+
+Review and stage all new files so deployment entrypoints are not missed:
+
+```bash
+cd "$HOME/Documents/Capstone/Talo-commit"
+git status --short
+git diff --check
+git diff
+# Review untracked source too before staging; git diff alone does not show it.
+git add -A
+git diff --cached --check
+git diff --cached --stat
+git diff --cached
+```
+
+After reviewing the staged code, the owner can commit and push. Use the co-author trailers below for teammates who contributed to this change; repository collaborator access already exists independently of these credits.
+
+```bash
+git commit -m "Prepare authenticated hosted Talo demo and mobile companion" \
+  -m "Co-authored-by: Beka Kutsurua <110105024+Beka-Kutsurua@users.noreply.github.com>
+Co-authored-by: rafo-77 <156901424+rafo-77@users.noreply.github.com>
+Co-authored-by: Abajyan1234 <210424311+Abajyan1234@users.noreply.github.com>
+Co-authored-by: nshengelaia <211203136+nshengelaia@users.noreply.github.com>" &&
+git push origin main
+```
+
+Pushing does not by itself provision Supabase or provide environment secrets. Complete the remaining HOSTING.md steps before presenting a live hosted demo. The assistant has not run the staging, commit or push commands above.
+
+Latest validation: 19 Python tests, embedded PostgreSQL ownership-policy tests, mobile TypeScript/lint, 20 Expo Doctor checks, Android native compilation/install/launch and iOS JavaScript export passed. The manual iOS workflow passed actionlint but has not run on macOS. One real OpenRouter free request returned 180 for 9 × 20. Native HTTPS validation and the keyboard layout were checked on the HONOR. Hosting still awaits database provisioning and the owner's manual push.

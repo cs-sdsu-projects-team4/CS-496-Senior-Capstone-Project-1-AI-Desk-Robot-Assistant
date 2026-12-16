@@ -66,3 +66,37 @@ Files: `index.html` is the interface, `style.css` controls its appearance, `app.
 The AI mode menu offers a local-only Ollama option alongside the existing Gemini and OpenRouter cloud modes. Local mode sends text only to Ollama on `127.0.0.1:11434`, never falls back to a cloud provider, and does not need an API key. Switching modes keeps recent context and may send it to the selected cloud provider on the next request. Browser speech recognition may still use an online service, so local model mode alone does not make voice offline. Faster replies applies only to the cloud modes.
 
 Install Ollama from https://ollama.com/download, start its local service, and download the candidate model with `ollama pull qwen2.5:1.5b`. Start or restart `server.py`, choose **Local model only (Ollama)** and ask a question. Downloads require internet and disk space. Qwen 2.5 1.5B is a candidate for testing on the proposed Pi 4 with 4 GB, not a promise of adequate speed, memory use, or accuracy. On the development computer it answered basic math correctly but gave a wrong location for Swords in Rock. Test the entire stack (model, speech, and operating system) on the actual Pi. The previously installed `smollm2:360m-instruct-q4_0` is a smaller alternative, but its responses were poor in initial tests. To use a different installed model, set `ROBOT_LOCAL_MODEL` before starting the server. Local mode does not fall back to cloud; its timeout is 120 seconds.
+
+## Hosted account-based demo
+
+The existing `server.py` remains the local application. New `hosted_app.py` exposes a separate Flask backend through `wsgi.py` and Gunicorn, with its own mobile-friendly interface in `hosted/`. Hosted mode verifies each protected request against Supabase Auth, uses an HttpOnly/Secure/SameSite cookie and requires the exact configured origin on POST requests. Provider credentials come from server environment variables; they are never returned to browsers. Automatic cloud routing tries OpenRouter and then Gemini. Hosted mode does not silently call a nonexistent local Ollama server.
+
+`migrations/001_hosted_history.sql` and `migrations/002_hosted_profile.sql` create the conversation and preferred-name tables with ownership policies. Database requests use the signed-in user's token and a publishable key, not a service-role key. The backend also filters records by the verified owner. The last 20 exchanges are displayed and the last five are sent as context; older rows remain stored. A failed save is reported explicitly. Accounts share no conversation history by default. Hosted mode has no administrator screen or physical-device pairing yet. Session expiry requires signing in again; automatic refresh and password reset UI remain future work. Users must be created/invited through Supabase, with public registration disabled for the team demo.
+
+Deploy with `render.yaml` after configuring Supabase and manually committing/pushing these files. `autoDeploy` is disabled to keep publishing under the owner's control. Set `PUBLIC_ORIGIN` to the exact HTTPS service origin, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and at least one of `OPENROUTER_API_KEY` or `GEMINI_API_KEY`. The hosted dependency versions are pinned in `requirements-hosted.txt`.
+
+The current in-memory demo limiter allows up to 30 chat attempts per user/hour and 150 total/hour per worker process. It resets on restart, so it is not a hard billing cap; maintain one Gunicorn worker as configured and set provider-side spending restrictions. Login attempts are limited by connection address. Add a durable rate limiter before broader public use.
+
+Hosted voice uses browser text-to-speech and optional reviewed browser dictation; support and speech-service availability vary by device. Local Vosk/Piper speech recording, wake-word listening and Ollama are not installed in the free cloud service. The hosted robot simulator explicitly shows simulated states and does not operate hardware. The `mobile/` Expo companion and build profiles are initial Android/iOS groundwork; see its README for setup and signing limits.
+
+Full backend validation after installing hosted dependencies:
+
+```bash
+python -m pip install -r requirements-hosted.txt
+python -B -m unittest discover -s tests -v
+```
+
+The hosted tests mock external Auth, database and AI services. Real Supabase policies must also be exercised with two actual accounts after project provisioning. Browser UI tests with simulated responses are not proof that a live provider or deployed database is configured.
+
+Hosted memory also keeps a separate preferred-name profile. Explicit “my name is …”, “call me …” and “მე მქვია …” statements can update it after a successful response; the name is included independently of the recent chat window. Settings provides an editable preferred-name field. This is a user-stated preference, not voice or identity verification. Clearing the field does not erase past conversation transcripts.
+
+Hosted **Speak message** uses optional browser speech recognition. Its audio processing may use the browser vendor's online speech service; it is not the local Vosk recognizer. It fills the message box for review instead of automatically submitting recognized text. Unsupported browsers and service/permission failures have explicit messages. Logout aborts recognition and rejects late transcript events.
+
+Database policy checks can run without Docker or a cloud project:
+
+```bash
+npm ci --prefix tests/database
+npm test --prefix tests/database
+```
+
+These tests apply the actual SQL migrations to an ephemeral PGlite PostgreSQL engine and exercise authenticated/anonymous roles, cross-account reads and writes, profile upserts and deletion restrictions. The test auth.uid fixture models verified identities; it does not replace live Supabase JWT integration testing.
