@@ -352,7 +352,9 @@ button:disabled {
 
 /* One page scroll surface on touch screens; no nested message scroll trap. */
 .settings, .settings > *, .panel, #chat-form { min-width: 0; }
-.settings input, .settings select { width: 100%; }
+.settings input:not([type="checkbox"]), .settings select { width: 100%; }
+.settings input[type="checkbox"] { width: 20px; }
+.settings .check span { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 600px), (pointer: coarse) {
   #messages { height: auto; min-height: 180px; max-height: none; overflow: visible; }
   textarea { resize: none; }

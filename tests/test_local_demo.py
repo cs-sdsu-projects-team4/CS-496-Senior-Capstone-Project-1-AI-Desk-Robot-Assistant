@@ -1,6 +1,6 @@
-import tempfile, unittest
+import sys, tempfile, unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from local_demo import create_local_app
 class LocalDemoTests(unittest.TestCase):
  def setUp(self):
@@ -29,3 +29,41 @@ class LocalDemoTests(unittest.TestCase):
   self.assertEqual(self.c.get('/api/bootstrap').json['conversations'],[])
  def test_new_page_requires_pairing_again(self):
   self.login();self.c.get('/').close();self.assertEqual(self.c.get('/api/bootstrap').status_code,401)
+
+ def test_invalid_request_shapes_do_not_crash(self):
+  self.login()
+  for endpoint in ['/api/chat','/api/profile','/api/speak','/api/login']:
+   for body in [[],[1],42,'bad']:
+    with self.subTest(endpoint=endpoint,body=body):
+     self.assertEqual(self.c.post(endpoint,json=body,headers=self.headers).status_code,400)
+  for body in [{'message':'hi','provider':{}},{'message':'hi','conversationId':[]},{'message':'hi','conversationId':12}]:
+   self.assertEqual(self.c.post('/api/chat',json=body,headers=self.headers).status_code,400)
+ def test_unicode_pairing_is_rejected_without_crashing(self):
+  self.assertEqual(self.c.post('/api/login',json={'email':'one@demo.local','password':'პაროლი'},headers=self.headers).status_code,401)
+ def test_invalid_pagination_is_rejected(self):
+  self.login()
+  for offset in ['-1','nope','9999999999999999999999999']:
+   self.assertEqual(self.c.get('/api/conversations?offset='+offset).status_code,400)
+ def test_stated_name_persists_only_with_memory_enabled(self):
+  self.login()
+  with patch('local_demo.models.local_reply',return_value='Hello'):
+   self.c.post('/api/chat',json={'message':'My name is Davit','provider':'local'},headers=self.headers)
+  self.assertEqual(self.c.get('/api/bootstrap').json['profile']['display_name'],'Davit')
+  with patch('local_demo.models.local_reply',return_value='Hello') as reply:
+   self.c.post('/api/chat',json={'message':'Hi','provider':'local','saveHistory':False},headers=self.headers)
+  self.assertNotIn('Davit',reply.call_args.args[1])
+
+ def test_offline_transcription_keeps_finalized_segments(self):
+  self.app = create_local_app({'TESTING': True, 'OFFLINE': True,
+    'DATABASE': str(Path(self.tmp.name) / 'offline.sqlite3'), 'PAIRING_CODE': 'demo-test'})
+  self.c = self.app.test_client()
+  self.login()
+  recognizer = Mock()
+  recognizer.AcceptWaveform.side_effect = [True, False]
+  recognizer.Result.return_value = '{"text":"what is nine"}'
+  recognizer.FinalResult.return_value = '{"text":"times nine"}'
+  vosk = Mock()
+  vosk.KaldiRecognizer.return_value = recognizer
+  with patch.dict(sys.modules, {'vosk': vosk}), patch('local_demo.subprocess.run', return_value=Mock(stdout=bytes(16000))):
+   result = self.c.post('/api/transcribe', data=bytes(200), content_type='audio/wav', headers=self.headers)
+  self.assertEqual(result.json, {'text': 'what is nine times nine'})

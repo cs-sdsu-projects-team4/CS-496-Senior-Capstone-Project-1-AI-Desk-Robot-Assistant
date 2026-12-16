@@ -29,6 +29,7 @@ MODEL_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-
 OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
 LOCAL_MODEL = os.environ.get('ROBOT_LOCAL_MODEL', 'qwen2.5:1.5b')
 LOCAL_URL = 'http://127.0.0.1:11434/api/chat'
+LOCAL_OPTIONS = {'num_predict': 128, 'num_ctx': 1024}
 SPEECH_MODEL_PATH = ROOT.parent / '.private' / 'vosk-model-small-en-us-0.15'
 VOICE_MODEL_PATH = ROOT.parent / '.private' / 'voices' / 'en_US-lessac-low.onnx'
 VOICE_MODELS = {'lessac': VOICE_MODEL_PATH, 'amy': VOICE_MODEL_PATH.with_name('en_US-amy-low.onnx'), 'alan': VOICE_MODEL_PATH.with_name('en_GB-alan-low.onnx')}
@@ -167,7 +168,7 @@ def openrouter_reply(key, history, instruction=INSTRUCTION):
 def local_reply(history, instruction=INSTRUCTION):
     messages = [{'role': 'system', 'content': instruction}]
     messages.extend({'role': 'assistant' if item['role'] == 'model' else 'user', 'content': item['text']} for item in history)
-    body = {'model': LOCAL_MODEL, 'messages': messages, 'stream': False, 'options': {'num_predict': 128, 'num_ctx': 1024}}
+    body = {'model': LOCAL_MODEL, 'messages': messages, 'stream': False, 'options': LOCAL_OPTIONS, 'keep_alive': '15m'}
     request = urllib.request.Request(LOCAL_URL, data=json.dumps(body).encode(), headers={'Content-Type': 'application/json'}, method='POST')
     with urllib.request.urlopen(request, timeout=120) as result:
         response = json.load(result)

@@ -9,9 +9,7 @@
     beganActive = false,
     speechBegan = 0,
     queued = "",
-    replyText = "",
-    speaking = false,
-    speechId = 0;
+    speaking = false;
   const labels = {
     en: {
       start: "Start conversation",
@@ -23,7 +21,6 @@
       thinking: "Thinking · you can say “hang up” to stop",
       speaking: "Speaking · microphone paused to prevent echo",
       preparing: "Preparing spoken reply…",
-      barge: "Speaking · talk to interrupt (experimental)",
       capture: "Microphone could not start or is busy. Close other recording apps and retry.",
       session: "Your sign-in expired. Sign in again; microphone permission is separate.",
       heard: "Heard: ",
@@ -51,7 +48,6 @@
       thinking: "ვფიქრობ · შესაწყვეტად თქვი „გათიშე“",
       speaking: "ვლაპარაკობ · ექოს ასაცილებლად მიკროფონი შეჩერებულია",
       preparing: "ხმოვანი პასუხი მზადდება…",
-      barge: "ვლაპარაკობ · შესაწყვეტად დაიწყე საუბარი (საცდელი ფუნქცია)",
       capture: "მიკროფონი ვერ ჩაირთო ან დაკავებულია. დახურე სხვა ჩამწერი აპები და სცადე ხელახლა.",
       session: "სესია დასრულდა. ხელახლა შედი; მიკროფონის ნებართვა ცალკე პარამეტრია.",
       heard: "გავიგე: ",
@@ -72,12 +68,6 @@
   };
   const t = (key) =>
     labels[document.documentElement.lang === "ka" ? "ka" : "en"][key];
-  const norm = (s) =>
-    s
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N} ]/gu, "")
-      .replace(/\s+/g, " ")
-      .trim();
   function status(key) {
     $("conversation-status").textContent = t(key);
     $("conversation-panel").dataset.state = !state.enabled
@@ -89,8 +79,6 @@
           : "waiting";
   }
   function stopAudio() {
-    speechId++;
-    speaking = false;
     window.TaloPlayback.stop();
   }
   function finishTurn() {
@@ -101,6 +89,9 @@
   function stop(key = "stopped") {
     generation++;
     state.stop();
+    speaking = false;
+    beganActive = false;
+    speechBegan = 0;
     clearTimeout(restart);
     clearInterval(timer);
     queued = "";
@@ -121,7 +112,6 @@
       status("active");
       return;
     }
-    replyText = text;
     void window.TaloPlayback.speak(text);
   }
 
@@ -165,7 +155,11 @@
     }
   }
   function capture() {
-    if (!state.enabled || recognition || (window.TaloPlayback.active() && !$("voice-interrupt").checked)) return;
+    if (!state.enabled || recognition || window.TaloPlayback.active()) return;
+    if (!window.TaloPlayback.micAllowed()) {
+      scheduleCapture(150);
+      return;
+    }
     const Recognition =
       window.TaloRecognition || window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
@@ -180,7 +174,9 @@
     current.interimResults = true;
     let finalText = "",
       finalAt = 0;
-    current.onsourcechange = () => { $("last-heard").textContent = document.documentElement.lang === "ka" ? "ღრუბლოვანი მიკროფონი · აუდიოს Gemini ამუშავებს" : "Cloud microphone · Gemini transcribes audio; pause after speaking"; };
+    current.onsourcechange = () => {
+      $("last-heard").textContent = $("speech-service").querySelector('[value="cloud"]').textContent;
+    };
     current.onspeechstart = () => { if (epoch === generation && state.enabled && !speechBegan) { beganActive = state.active(); speechBegan = Date.now(); } };
     current.onphasechange = (event) => { if (epoch === generation && state.enabled) status(event.phase === "transcribing" ? "transcribing" : state.active() ? "active" : "waiting"); };
     current.onstart = () => {
@@ -188,27 +184,16 @@
         status(speaking ? "speaking" : state.active() ? "active" : "waiting");
     };
     current.onresult = (event) => {
-      if (epoch !== generation || !state.enabled || recognition !== current)
+      if (epoch !== generation || !state.enabled || recognition !== current || !window.TaloPlayback.micAllowed())
         return;
       for (let i = event.resultIndex || 0; i < event.results.length; i++) {
         const result = event.results[i],
           text = result[0]?.transcript?.trim();
         if (!text) continue;
         $("last-heard").textContent = t("heard") + text;
-        const normalized = norm(text);
-        if (speaking && normalized && norm(replyText).includes(normalized))
-          continue;
         if (!speechBegan) {
           beganActive = state.active();
           speechBegan = Date.now();
-        }
-        if (
-          speaking &&
-          (state.active() || /^(?:talo|tallo|taylor|ტალო)/i.test(text))
-        ) {
-          stopAudio();
-          state.extend();
-          status("active");
         }
         if (result.isFinal) {
           if (text === finalText && Date.now() - finalAt < 800) continue;
@@ -224,9 +209,11 @@
       stop(event.error === "not-allowed" ? "permission" : event.error === "audio-capture" ? "capture" : event.error === "session-expired" ? "session" : event.error === "network" ? "network" : "error");
     };
     current.onend = () => {
-      if (recognition === current) recognition = null;
-      if (epoch === generation && state.enabled)
-        restart = setTimeout(capture, 300);
+      if (epoch !== generation || recognition !== current) return;
+      recognition = null;
+      beganActive = false;
+      speechBegan = 0;
+      if (state.enabled) scheduleCapture(300);
     };
     try {
       current.start();
@@ -234,6 +221,10 @@
       recognition = null;
       stop("error");
     }
+  }
+  function scheduleCapture(delay) {
+    clearTimeout(restart);
+    restart = setTimeout(capture, delay);
   }
   $("conversation-toggle").onclick = () => {
     if (state.enabled) {
@@ -247,12 +238,10 @@
       return;
     }
     window.taloVoice.stopDictation();
-    $("voice-interrupt").checked=false;
     state.start();
     state.extend();
     generation++;
     window.taloConversationActive = true;
-    $("speak").checked = true;
     $("conversation-toggle").textContent = t("stop");
     status("starting");
     capture();
@@ -275,14 +264,16 @@
   window.addEventListener("talo:playback-start", () => {
     if(!state.enabled)return;
     speaking=true;clearTimeout(restart);
-    if(recognition && !$("voice-interrupt").checked){const old=recognition;recognition=null;old.abort();}
+    if(recognition){const old=recognition;recognition=null;old.abort();}
+    beganActive=false;
+    speechBegan=0;
     status("preparing");
   });
-  window.addEventListener("talo:playback-speaking", () => {if(state.enabled)status($("voice-interrupt").checked ? "barge" : "speaking");});
+  window.addEventListener("talo:playback-speaking", () => {if(state.enabled)status("speaking");});
   window.addEventListener("talo:playback-end", () => {
     if(!state.enabled||!speaking)return;
     speaking=false;state.extend();status("active");
-    clearTimeout(restart);restart=setTimeout(capture,1100);
+    scheduleCapture(1100);
   });
   window.addEventListener("talo:reply", (event) => {
     if (state.enabled) {
@@ -305,13 +296,6 @@
     if (document.hidden && state.enabled) stop();
   });
   window.addEventListener("pagehide", () => stop());
-  $("stop").addEventListener("click", () => {
-    stopAudio();
-    if (state.enabled) {
-      state.extend();
-      status("active");
-    }
-  });
   $("language").addEventListener("change", () => {
     if (state.enabled) stop();
     else {

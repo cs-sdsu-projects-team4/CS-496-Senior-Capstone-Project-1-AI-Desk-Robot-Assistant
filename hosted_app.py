@@ -212,12 +212,12 @@ def create_app(config=None):
     def me():
         return jsonify(id=g.user_id, providers={'openrouter': bool(app.config['OPENROUTER_API_KEY']), 'gemini': bool(app.config['GEMINI_API_KEY'])}, cloudSpeech=bool(app.config['GEMINI_API_KEY']))
 
-    def history(user_id=None, token=None, conversation_id=None, offset=0):
+    def history(user_id=None, token=None, conversation_id=None, offset=0, limit=100):
         user_id = g.user_id if user_id is None else user_id
         token = g.token if token is None else token
         query = '/rest/v1/talo_exchanges?select=question,answer,provider,created_at&user_id=eq.' + user_id
         if conversation_id: query += '&conversation_id=eq.' + conversation_id
-        response = supabase(query + '&order=created_at.desc,id.desc&limit=100&offset='+str(offset), token=token)
+        response = supabase(query + f'&order=created_at.desc,id.desc&limit={limit}&offset={offset}', token=token)
         response.raise_for_status()
         rows = response.json()
         if not isinstance(rows, list):
@@ -360,7 +360,7 @@ def create_app(config=None):
             except (ValueError,TypeError,AttributeError): return jsonify(error='Invalid chat ID.'),400
         try:
             if conversation_id and not owned_conversation(conversation_id): return jsonify(error='Chat not found.'),404
-            rows = history(conversation_id=conversation_id) if save_history and conversation_id else (history() if save_history and 'conversationId' not in data else [])
+            rows = history(conversation_id=conversation_id, limit=5) if save_history and conversation_id else (history(limit=5) if save_history and 'conversationId' not in data else [])
             name = stated_name(text) or (profile() if save_history else '')
             archived_context = relevant_archive(text) if save_history else ''
         except (requests.RequestException, ValueError):

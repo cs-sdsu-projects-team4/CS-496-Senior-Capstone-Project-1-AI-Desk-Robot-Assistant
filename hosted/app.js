@@ -9,10 +9,13 @@
   let transientHistory = [], currentConversation = null, savedConversations = [], lastReply = "", messageOffset = 0;
   let recognition = null,
     activeRequest = null;
+  let chatLoad = null;
+  let pendingMessage = null;
   let SpeechRecognition =
     window.TaloRecognition || window.SpeechRecognition || window.webkitSpeechRecognition;
   const translations = {
     providerHelp: "პასუხის სერვისი ირჩევს AI-ს, რომელიც ტექსტურ პასუხს წერს. მეტყველების ამოცნობა და გახმოვანება ცალკე მუშაობს; Gemini-ს შეუძლია ბრაუზერის აუდიოს ტექსტად გარდაქმნა ან გახმოვანება, თუ მოწყობილობაზე ხმები არ არის.",
+    requestTimeout: "მოთხოვნის დრო ამოიწურა. სცადე ხელახლა.",
     olderChats: "მეტი საუბრის ჩატვირთვა",
     olderMessages: "ძველი შეტყობინებების ჩატვირთვა",
     testVoice: "ხმის შემოწმება",
@@ -64,7 +67,6 @@
     memoryLocation:
       "ტალო საუბრებს საკუთარ მონაცემთა ბაზაში ინახავს, Gemini-სა და OpenRouter-ისგან დამოუკიდებლად. სერვისის შეცვლისას შენახული მეხსიერება რჩება. ბოლო კონტექსტი არჩეულ სერვისს ეგზავნება.",
     speak: "პასუხების გახმოვანება",
-    voiceInterrupt: "ხმით შეწყვეტის დაშვება · საცდელი ფუნქცია; ექოს ასაცილებლად გამოიყენე ყურსასმენი",
     voice: "ხმა",
     volume: "ხმის სიმაღლე",
     stop: "გახმოვანების შეწყვეტა",
@@ -101,6 +103,7 @@
   };
   const original = new WeakMap();
   const english = {
+    requestTimeout: "The request timed out. Try again.",
     olderChats: "Load more chats",
     olderMessages: "Load earlier messages",
     noSavedChats: "No saved chats yet.",
@@ -191,6 +194,7 @@
     $("dictate").textContent = t("dictate");
   }
   function loggedOut() {
+    cancelChatLoad();
     version++;
     stopRecognition();
     busy = false;
@@ -218,21 +222,35 @@
     $("send").disabled = false;
   }
   async function api(path, data, signal) {
-    const response = await fetch(path, {
-      method: data === undefined ? "GET" : "POST",
-      credentials: "same-origin",
-      signal,
-      headers: data === undefined ? {} : { "Content-Type": "application/json" },
-      body: data === undefined ? undefined : JSON.stringify(data),
-    });
-    const result = await response.json();
-    if (response.status === 401 && path !== "/api/login") {
-      const expired = Boolean(user);
-      loggedOut();
-      if (expired) $("login-status").textContent = t("session");
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
+    const timeout = setTimeout(abort, path === "/api/chat" ? 145000 : 75000);
+    try {
+      const response = await fetch(path, {
+        method: data === undefined ? "GET" : "POST",
+        credentials: "same-origin",
+        signal: controller.signal,
+        headers: data === undefined ? {} : { "Content-Type": "application/json" },
+        body: data === undefined ? undefined : JSON.stringify(data),
+      });
+      if (response.status === 401 && path !== "/api/login" && !controller.signal.aborted) {
+        const expired = Boolean(user);
+        loggedOut();
+        if (expired) $("login-status").textContent = t("session");
+      }
+      const result = await response.json().catch(() => null);
+      if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
+      if (!response.ok || !result) throw new Error(result?.error || t("error"));
+      return result;
+    } catch (error) {
+      if (controller.signal.aborted && !signal?.aborted) throw new Error(t("requestTimeout"));
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+      signal?.removeEventListener("abort", abort);
     }
-    if (!response.ok) throw new Error(result.error || t("error"));
-    return result;
   }
   function message(text, role) {
     const el = document.createElement("div");
@@ -240,11 +258,12 @@
     el.textContent = text;
     $("messages").append(el);
     $("messages").scrollTop = $("messages").scrollHeight;
+    return el;
   }
   async function loadAccount() {
     const generation = version;
     const bootstrap = await api("/api/bootstrap");
-    const { me, history, profile } = bootstrap;
+    const { me, profile } = bootstrap;
     if (generation !== version) return;
     user = me;
     window.taloCloudSpeech?.(me.cloudSpeech === true);
@@ -254,6 +273,7 @@
     if(me.localDemo && !localOption){const option=document.createElement("option");option.value="local";option.textContent="Local AI · Ollama";$("provider").append(option);}
     else if(!me.localDemo)localOption?.remove();
     if(me.localDemo)$("provider").value="local";
+    if (me.offline && !window.__taloNativeInstalled) $("speech-service").value = "cloud";
     renderChats(); voices();configureMicrophone();
     $("older-messages").hidden=true;
     $("chat-sidebar").open=matchMedia("(min-width:1100px)").matches;
@@ -264,8 +284,6 @@
     $("workspace").hidden = false;
     $("account-settings").hidden = false;
     $("connection").textContent = t("signedIn");
-    $("messages").replaceChildren();
-    // Every explicit sign-in begins a genuinely empty view.
     $("messages").replaceChildren();
     $("provider").querySelector("[value=openrouter]").disabled =
       !me.providers.openrouter;
@@ -303,7 +321,7 @@
   };
   $("chat-form").onsubmit = async (event) => {
     event.preventDefault();
-    if (busy || !user) return;
+    if (busy || chatLoad || !user) return;
     stopRecognition();
     const text = $("message").value.trim();
     if (!text) return;
@@ -312,7 +330,7 @@
     activeRequest = new AbortController();
     $("send").disabled = true;
     stopSpeech();
-    message(text, "user");
+    pendingMessage = { element: message(text, "user"), text };
     $("message").value = "";
     $("chat-status").textContent = t("thinkingStatus");
     try {
@@ -329,6 +347,7 @@
         activeRequest.signal,
       );
       if (generation !== version) return;
+      pendingMessage = null;
       message(answer.reply, "assistant");
       lastReply = answer.reply;
       $("read-reply").disabled=false;
@@ -355,13 +374,13 @@
     } catch (error) {
       if (generation === version) {
         $("chat-status").textContent = error.message;
-        $("message").value = text;
+        restorePendingMessage();
       }
     } finally {
       if (generation === version) {
         busy = false;
         activeRequest = null;
-        $("send").disabled = false;
+        $("send").disabled = Boolean(chatLoad);
         window.dispatchEvent(new Event("talo:idle"));
       }
     }
@@ -391,7 +410,7 @@
       else recognition.stop();
       return;
     }
-    if (!SpeechRecognition || !user || busy) return;
+    if (!SpeechRecognition || !user || busy || chatLoad) return;
     stopSpeech();
     const active = new SpeechRecognition();
     recognition = active;
@@ -464,7 +483,7 @@
     }
   });
   window.taloVoice = Object.freeze({
-    ready: () => Boolean(user && Object.values(user.providers).some(Boolean)),
+    ready: () => Boolean(!chatLoad && user && Object.values(user.providers).some(Boolean)),
     busy: () => busy,
     stopDictation: stopRecognition,
     send: (text) => {
@@ -475,6 +494,7 @@
       version++;
       activeRequest?.abort();
       activeRequest = null;
+      restorePendingMessage();
       busy = false;
       stopSpeech();
       $("send").disabled =
@@ -482,9 +502,21 @@
     },
   });
   function configureMicrophone() {
-    if(user?.localDemo){
-      $("speech-service").querySelector('[value="cloud"]').textContent="Laptop speech recognition · cloud or offline English";
-      document.querySelector('[data-i18n="cloudSpeechNotice"]').textContent="Laptop recognition uses Gemini if configured, otherwise offline English Vosk. Phone speech uses the native phone service. Microphone audio is not saved.";
+    if (user?.localDemo) {
+      const option = $("speech-service").querySelector('[value="cloud"]');
+      const notice = document.querySelector('[data-i18n="cloudSpeechNotice"]');
+      const georgian = $("language").value === "ka";
+      if (user.offline) {
+        option.textContent = georgian ? "ლეპტოპის ოფლაინ ამოცნობა · ინგლისური" : "Offline laptop recognition · English";
+        notice.textContent = georgian
+          ? "ლეპტოპზე ინგლისურ მეტყველებას Vosk ამოიცნობს. ტელეფონი საკუთარ მეტყველების სერვისს იყენებს."
+          : "The laptop transcribes English speech offline with Vosk. The phone uses its own speech service.";
+      } else {
+        option.textContent = georgian ? "ლეპტოპის მეტყველების ამოცნობა" : "Laptop speech recognition";
+        notice.textContent = georgian
+          ? "ლეპტოპი მეტყველებას Gemini-ით ან ინგლისური ოფლაინ Vosk-ით ამოიცნობს."
+          : "The laptop uses Gemini if configured, with offline English Vosk as a fallback. The phone uses its own speech service.";
+      }
     }
     const native=Boolean(window.__taloNativeInstalled);
     $("speech-service").querySelector('[value="cloud"]').disabled=native;
@@ -559,35 +591,95 @@
       button.setAttribute("aria-current",String(chat.id===(currentConversation||draftId)));
       button.onclick=()=>openChat(chat.id);$("chat-list").append(button);
     }
-    if(!savedConversations.length){const empty=document.createElement("p");empty.className="hint";empty.textContent=t("noSavedChats");$("chat-list").append(empty);}
+    if(!savedConversations.length && ![...draftViews.values()].some(d=>!d.cid)){const empty=document.createElement("p");empty.className="hint";empty.textContent=t("noSavedChats");$("chat-list").append(empty);}
   }
   function snapshotView(){
     if(!$("messages").children.length&&!$("message").value)return;
     const id=currentConversation||draftId;
-    draftViews.set(id,{id,cid:currentConversation,title:$("messages").firstChild?.textContent?.slice(0,60)||"Draft",rows:[...$("messages").children].map(el=>({text:el.textContent,role:el.classList.contains("user")?"user":"assistant"})),input:$("message").value,history:transientHistory.slice(),lastReply,offset:messageOffset});
+    draftViews.set(id,{id,cid:currentConversation,title:$("messages").firstChild?.textContent?.slice(0,60)||"Draft",rows:[...$("messages").children].map(el=>({text:el.textContent,role:el.classList.contains("user")?"user":"assistant"})),input:$("message").value,history:transientHistory.slice(),lastReply,offset:messageOffset,hasMore:!$("older-messages").hidden});
   }
-  function freshChat() {
-    snapshotView();draftId="draft:"+uniqueDraft();
+  function restorePendingMessage() {
+    if (!pendingMessage) return;
+    pendingMessage.element.remove();
+    if (!$("message").value) $("message").value = pendingMessage.text;
+    pendingMessage = null;
+  }
+  function cancelChatLoad() {
+    chatLoad?.abort();
+    chatLoad = null;
+  }
+  function resetChatView() {
     window.dispatchEvent(new Event("talo:stop-conversation"));
-    window.taloVoice.cancel();stopRecognition();currentConversation=null;transientHistory=[];lastReply="";
-    $("older-messages").hidden=true;messageOffset=0;$("read-reply").disabled=true;
-    $("messages").replaceChildren();$("message").value="";$("chat-status").textContent="";renderChats();
+    window.taloVoice.cancel();
+    stopRecognition();
+    snapshotView();
+    draftId = "draft:" + uniqueDraft();
+    currentConversation = null;
+    transientHistory = [];
+    lastReply = "";
+    messageOffset = 0;
+    $("older-messages").hidden = true;
+    $("read-reply").disabled = true;
+    $("messages").replaceChildren();
+    $("message").value = "";
+    $("chat-status").textContent = "";
   }
   async function openChat(id) {
-    freshChat();const generation=version;
-    try {
-      const cached=draftViews.get(id);
-      if(cached){currentConversation=cached.cid;draftId=id;transientHistory=cached.history.slice();lastReply=cached.lastReply;messageOffset=cached.offset;for(const row of cached.rows)message(row.text,row.role);$("message").value=cached.input;$("read-reply").disabled=!lastReply;renderChats();return;}
-      const data=await api("/api/conversations/"+encodeURIComponent(id));
-      if(generation!==version)return;
-      currentConversation=id;
-      for(const row of data.exchanges){message(row.question,"user");message(row.answer,"assistant");lastReply=row.answer;}
-      $("read-reply").disabled=!lastReply;
-      messageOffset=data.exchanges.length;$("older-messages").hidden=!data.hasMore;
-      renderChats();$("chat-sidebar").open=matchMedia("(min-width:1100px)").matches;
-    }catch(error){if(generation===version)$("chat-status").textContent=error.message;}
+    cancelChatLoad();
+    if (id === (currentConversation || draftId)) {
+      $("send").disabled = busy;
+      $("chat-status").textContent = busy ? t("thinkingStatus") : "";
+      return;
+    }
+    const cached = draftViews.get(id);
+    let data;
+    if (!cached) {
+      const request = new AbortController();
+      chatLoad = request;
+      $("send").disabled = true;
+      $("chat-status").textContent = t("loading");
+      try {
+        data = await api("/api/conversations/" + encodeURIComponent(id), undefined, request.signal);
+      } catch (error) {
+        if (!request.signal.aborted) $("chat-status").textContent = error.message;
+        return;
+      } finally {
+        if (chatLoad === request) {
+          chatLoad = null;
+          $("send").disabled = busy || !user;
+        }
+      }
+      if (request.signal.aborted) return;
+    }
+    resetChatView();
+    if (cached) {
+      currentConversation = cached.cid;
+      draftId = id;
+      transientHistory = cached.history.slice();
+      lastReply = cached.lastReply;
+      messageOffset = cached.offset;
+      for (const row of cached.rows) message(row.text, row.role);
+      $("message").value = cached.input;
+      $("older-messages").hidden = !cached.hasMore;
+    } else {
+      currentConversation = id;
+      for (const row of data.exchanges) {
+        message(row.question, "user");
+        message(row.answer, "assistant");
+        lastReply = row.answer;
+      }
+      messageOffset = data.exchanges.length;
+      $("older-messages").hidden = !data.hasMore;
+    }
+    $("read-reply").disabled = !lastReply;
+    renderChats();
+    $("chat-sidebar").open = matchMedia("(min-width:1100px)").matches;
   }
-  $("new-chat").onclick=freshChat;
+  $("new-chat").onclick = () => {
+    cancelChatLoad();
+    resetChatView();
+    renderChats();
+  };
   $("older-chats").onclick=async()=>{
     const generation=version;
     try{const data=await api("/api/conversations?offset="+savedConversations.length);if(generation!==version)return;savedConversations.push(...data.conversations);renderChats();$("older-chats").hidden=!data.hasMore;}
@@ -603,6 +695,7 @@
   $("test-voice").onclick=()=>window.TaloPlayback.speak($("language").value==="ka"?"გამარჯობა, მე ტალო ვარ. ხმა ჩართულია.":"Hello, I am Talo. Voice playback is ready.");
   $("read-reply").onclick=()=>{if(lastReply)void window.TaloPlayback.speak(lastReply);};
   $("stop-reply").onclick=stopSpeech;
+  window.addEventListener("talo:playback-start", stopRecognition);
   window.addEventListener("talo:playback-error",event=>{ $("voice-status").textContent=event.detail.message;$("chat-status").textContent=event.detail.message; });
   window.addEventListener("talo:playback-speaking",()=>{$("voice-status").textContent=$("language").value==="ka"?"ხმა ირთვება.":"Audio playback started.";});
   $("open-settings").onclick = () => $("settings-dialog").showModal();

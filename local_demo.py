@@ -1,6 +1,8 @@
 """Trusted-LAN presentation server: shared UI, SQLite threads, pairing, Ollama."""
+import argparse
 import subprocess
-import base64, hmac, io, ipaddress, json, os, secrets, socket, sqlite3, threading, time, uuid, wave, webbrowser
+from tempfile import TemporaryDirectory
+import base64, hmac, io, ipaddress, json, os, re, secrets, socket, sqlite3, threading, time, uuid, wave, webbrowser
 from pathlib import Path
 from functools import wraps
 from contextlib import contextmanager
@@ -8,6 +10,7 @@ from datetime import datetime, timezone
 import requests
 from flask import Flask, request, session, jsonify, send_from_directory
 import server as models
+from hosted_app import stated_name
 ROOT=Path(__file__).resolve().parent
 RUNTIME=Path(os.getenv('TALO_RUNTIME',str(ROOT/'.runtime')))
 
@@ -16,12 +19,13 @@ def create_local_app(config=None):
     app=Flask(__name__,static_folder=None)
     app.config.update(SECRET_KEY=secrets.token_hex(32),PAIRING_CODE=os.getenv('TALO_PAIRING_CODE') or secrets.token_hex(4),DATABASE=str(RUNTIME/'demo.sqlite3'),MAX_CONTENT_LENGTH=1100000,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Strict')
     if config:app.config.update(config)
-    keys=models.project_keys() if hasattr(models,'project_keys') else {}
-    for path in [ROOT/'.env',ROOT.parent/'.private/provider-keys.env']:
+    keys={}
+    for path in [models.PROJECT_KEYS, ROOT/'.env']:
         if path.exists():
             for line in path.read_text().splitlines():
                 if '=' in line and not line.startswith('#'):
-                    k,v=line.split('=',1);keys[k]=v.strip().strip('\"\'')
+                    k,v=line.split('=',1)
+                    if k.strip() in ('GEMINI_API_KEY','OPENROUTER_API_KEY'):keys[k.strip()]=v.strip().strip('\"\'')
     keys.update({k:os.environ[k] for k in ('GEMINI_API_KEY','OPENROUTER_API_KEY') if os.getenv(k)})
     @contextmanager
     def db():
@@ -40,7 +44,9 @@ def create_local_app(config=None):
             return fn(*a,**kw)
         return wrapped
     def providers():return {'openrouter':bool(keys.get('OPENROUTER_API_KEY')),'gemini':bool(keys.get('GEMINI_API_KEY')),'local':True}
-    if app.config.get('OFFLINE') or os.getenv('TALO_OFFLINE')=='1':keys.clear()
+    offline = bool(app.config.get('OFFLINE') or os.getenv('TALO_OFFLINE') == '1')
+    if offline:
+        keys.clear()
     attempts={}
     @app.before_request
     def boundary():
@@ -50,6 +56,8 @@ def create_local_app(config=None):
         if not permitted:return jsonify(error='Use the laptop private IP or localhost.'),403
         if request.method=='POST' and request.headers.get('Origin')!=request.host_url.rstrip('/'):
             return jsonify(error='Wrong request origin.'),403
+        if request.method=='POST' and request.is_json and not isinstance(request.get_json(silent=True),dict):
+            return jsonify(error='Expected a JSON object.'),400
     @app.after_request
     def headers(response):
         response.headers['Cache-Control']='no-store';response.headers['X-Content-Type-Options']='nosniff';response.headers['X-Frame-Options']='DENY'
@@ -71,7 +79,7 @@ def create_local_app(config=None):
         ip=request.remote_addr;now=time.monotonic();recent=[t for t in attempts.get(ip,[]) if now-t<60];attempts[ip]=recent
         if len(recent)>=10:return jsonify(error='Too many attempts. Wait one minute.'),429
         recent.append(now);data=request.get_json(silent=True) or {};email=data.get('email','');password=data.get('password','')
-        if not isinstance(email,str) or not 3<=len(email)<=254 or not isinstance(password,str) or not hmac.compare_digest(password,app.config['PAIRING_CODE']):return jsonify(error='Use the pairing code printed on the laptop.'),401
+        if not isinstance(email,str) or not 3<=len(email.strip())<=254 or not isinstance(password,str) or len(password)>128 or not hmac.compare_digest(password.encode('utf-8'),app.config['PAIRING_CODE'].encode('utf-8')):return jsonify(error='Use the pairing code printed on the laptop.'),401
         session.clear();session['owner']=str(uuid.uuid5(uuid.NAMESPACE_DNS,email.strip().lower()));return jsonify(ok=True)
     @app.post('/api/logout')
     def logout():session.clear();return jsonify(ok=True)
@@ -81,18 +89,22 @@ def create_local_app(config=None):
         with db() as c:
             chats=[dict(r) for r in c.execute('select id,title,created_at from chats where owner=? order by created_at desc limit 100',(session['owner'],))]
             row=c.execute('select name from profiles where owner=?',(session['owner'],)).fetchone()
-        return jsonify(me={'id':session['owner'],'providers':providers(),'cloudSpeech':True,'cloudVoice':bool(keys.get('GEMINI_API_KEY')),'localDemo':True,'localVoice':True},history={'exchanges':[]},profile={'display_name':row['name'] if row else ''},conversations=chats)
+        return jsonify(me={'id':session['owner'],'providers':providers(),'cloudSpeech':True,'cloudVoice':bool(keys.get('GEMINI_API_KEY')),'localDemo':True,'localVoice':True,'offline':offline or not any(providers()[name] for name in ('openrouter','gemini'))},history={'exchanges':[]},profile={'display_name':row['name'] if row else ''},conversations=chats)
+    def page_offset():
+        offset=int(request.args.get('offset',0))
+        if not 0<=offset<=1000000:raise ValueError()
+        return offset
     @app.get('/api/conversations')
     @auth
     def chats():
-        try:offset=max(0,int(request.args.get('offset',0)))
+        try:offset=page_offset()
         except ValueError:return jsonify(error='Invalid offset.'),400
         with db() as c:rows=[dict(r) for r in c.execute('select id,title,created_at from chats where owner=? order by created_at desc limit 100 offset ?',(session['owner'],offset))]
         return jsonify(conversations=rows,hasMore=len(rows)==100)
     @app.get('/api/conversations/<cid>')
     @auth
     def chat_history(cid):
-        try:offset=max(0,int(request.args.get('offset',0)))
+        try:offset=page_offset()
         except ValueError:return jsonify(error='Invalid offset.'),400
         with db() as c:
             chat=c.execute('select id,title from chats where id=? and owner=?',(cid,session['owner'])).fetchone()
@@ -110,11 +122,12 @@ def create_local_app(config=None):
     @auth
     def chat():
         data=request.get_json(silent=True) or {};text=data.get('message');cid=data.get('conversationId');mode=data.get('provider','automatic');save=data.get('saveHistory',True)
-        if not isinstance(text,str) or not 1<=len(text.strip())<=4000 or mode not in ('automatic','openrouter','gemini','local') or not isinstance(save,bool):return jsonify(error='Invalid message or provider.'),400
+        if cid is not None and (not isinstance(cid,str) or len(cid)>80):return jsonify(error='Invalid chat ID.'),400
+        if not isinstance(text,str) or not 1<=len(text.strip())<=4000 or not isinstance(mode,str) or mode not in ('automatic','openrouter','gemini','local') or not isinstance(save,bool):return jsonify(error='Invalid message or provider.'),400
         with db() as c:
             if cid and not c.execute('select 1 from chats where id=? and owner=?',(cid,session['owner'])).fetchone():return jsonify(error='Chat not found.'),404
             rows=c.execute('select question,answer from exchanges where chat=? and owner=? order by id desc limit 5',(cid,session['owner'])).fetchall() if cid and save else []
-            person=c.execute('select name from profiles where owner=?',(session['owner'],)).fetchone()
+            person=c.execute('select name from profiles where owner=?',(session['owner'],)).fetchone() if save else None
         history=[]
         for row in reversed(rows):history.extend([{'role':'user','text':row['question']},{'role':'model','text':row['answer']}])
         if not save:
@@ -140,6 +153,8 @@ def create_local_app(config=None):
             with db() as c:
                 c.execute('insert or ignore into chats values(?,?,?,?)',(cid,session['owner'],text[:80],now))
                 c.execute('insert into exchanges(chat,owner,question,answer,provider,created_at) values(?,?,?,?,?,?)',(cid,session['owner'],text,reply,provider,now))
+                name=stated_name(text)
+                if name:c.execute('insert or replace into profiles values(?,?)',(session['owner'],name))
         return jsonify(reply=reply,provider=provider,archived=save,conversationId=cid,memoryWarning=None)
     speech_lock=threading.Lock();speech_cache=[]
     @app.post('/api/transcribe')
@@ -154,11 +169,21 @@ def create_local_app(config=None):
             except (requests.RequestException,ValueError,KeyError):pass
         try:
             import vosk
-            decoded=subprocess.run(['ffmpeg','-v','error','-i','pipe:0','-f','s16le','-ar','16000','-ac','1','pipe:1'],input=audio,capture_output=True,timeout=15,check=True).stdout
+            decoded = subprocess.run(
+                ['ffmpeg', '-v', 'error', '-i', 'pipe:0', '-t', '15', '-f', 's16le',
+                 '-ar', '16000', '-ac', '1', 'pipe:1'],
+                input=audio, capture_output=True, timeout=15, check=True,
+            ).stdout
             with speech_lock:
-                if not speech_cache:speech_cache.append(vosk.Model(str(RUNTIME/'vosk-model-small-en-us-0.15')))
-                recognizer=vosk.KaldiRecognizer(speech_cache[0],16000);recognizer.AcceptWaveform(decoded)
-                return jsonify(text=json.loads(recognizer.FinalResult()).get('text',''))
+                if not speech_cache:
+                    speech_cache.append(vosk.Model(str(RUNTIME / 'vosk-model-small-en-us-0.15')))
+                recognizer = vosk.KaldiRecognizer(speech_cache[0], 16000)
+                phrases = []
+                for offset in range(0, len(decoded), 8000):
+                    if recognizer.AcceptWaveform(decoded[offset:offset + 8000]):
+                        phrases.append(json.loads(recognizer.Result()).get('text', ''))
+                phrases.append(json.loads(recognizer.FinalResult()).get('text', ''))
+                return jsonify(text=' '.join(phrase for phrase in phrases if phrase))
         except (ImportError,OSError,RuntimeError,subprocess.SubprocessError):return jsonify(error='Offline transcription needs FFmpeg and the English Vosk model. Run setup.'),503
 
     voice_lock=threading.Lock();voice_cache=[]
@@ -166,7 +191,7 @@ def create_local_app(config=None):
     @auth
     def speak():
         data=request.get_json(silent=True) or {};text=data.get('text');voice=data.get('voice','Charon')
-        if not isinstance(text,str) or not 1<=len(text)<=1200:return jsonify(error='Invalid speech text.'),400
+        if not isinstance(text,str) or not 1<=len(text)<=1200 or not isinstance(voice,str) or voice not in ('Ryan','Charon','Kore','Puck'):return jsonify(error='Invalid speech text or voice.'),400
         if voice=='Ryan' or not keys.get('GEMINI_API_KEY'):
             try:
                 from piper_tts import PiperVoice
@@ -182,9 +207,76 @@ def create_local_app(config=None):
             raw=next(p['inlineData']['data'] for p in r.json()['candidates'][0]['content']['parts'] if 'inlineData' in p)
             return app.response_class(base64.b64decode(raw),mimetype='audio/wav')
         except (requests.RequestException,ValueError,KeyError,StopIteration):return jsonify(error='Cloud voice unavailable. Choose Ryan offline in Settings.'),503
+    @app.errorhandler(413)
+    def too_large(error):return jsonify(error='The recording or message is too large.'),413
+    @app.errorhandler(sqlite3.Error)
+    def storage_error(error):return jsonify(error='Local storage is unavailable. Check disk space and retry.'),503
     return app
 
+def warm_local_model():
+    try:
+        response = requests.post(models.LOCAL_URL, json={
+            'model': models.LOCAL_MODEL,
+            'stream': False,
+            'options': models.LOCAL_OPTIONS,
+            'keep_alive': '15m',
+        }, timeout=45)
+        response.raise_for_status()
+        print('Local model loaded and ready.', flush=True)
+    except requests.RequestException:
+        print('Local model could not preload. Check that Ollama is running and the model is installed.', flush=True)
+
+def rehearse_offline():
+    """Exercise the presentation endpoints with generated audio and disposable storage."""
+    with TemporaryDirectory() as directory:
+        app = create_local_app({
+            'DATABASE': str(Path(directory) / 'rehearsal.sqlite3'),
+            'OFFLINE': True,
+        })
+        client = app.test_client()
+        headers = {'Origin': 'http://localhost'}
+
+        def post(label, path, **payload):
+            start = time.monotonic()
+            result = client.post(path, headers=headers, **payload)
+            if result.status_code != 200:
+                details = (result.get_json(silent=True) or {}).get('error', result.status)
+                raise RuntimeError(f'{label}: {details}')
+            print(f'{label} OK ({time.monotonic() - start:.2f}s)', flush=True)
+            return result
+
+        post('Pairing', '/api/login', json={
+            'email': 'rehearsal@example.test', 'password': app.config['PAIRING_CODE'],
+        })
+        sample = post('Ryan voice', '/api/speak', json={
+            'text': 'What is nine times nine?', 'voice': 'Ryan',
+        })
+        transcript = post('Offline transcription', '/api/transcribe',
+                          data=sample.data, content_type='audio/wav').json['text']
+        if transcript.lower().count('nine') < 2:
+            raise RuntimeError(f'Transcription did not recognize the rehearsal question: {transcript!r}')
+        reply = post('Local AI', '/api/chat', json={
+            'message': transcript, 'provider': 'local', 'saveHistory': True,
+        }).json
+        if not re.search(r'\b81\b|eighty[ -]one', reply['reply'], re.IGNORECASE):
+            raise RuntimeError(f'Local model did not answer the rehearsal question correctly: {reply["reply"]!r}')
+        reopened = client.get('/api/conversations/' + reply['conversationId'])
+        if reopened.status_code != 200 or reopened.json['exchanges'][0]['answer'] != reply['reply']:
+            raise RuntimeError('The rehearsal chat could not be reopened.')
+        post('Spoken local reply', '/api/speak', json={'text': reply['reply'], 'voice': 'Ryan'})
+        print('Offline rehearsal passed. Changes were confined to a temporary database.', flush=True)
+
 def main():
+    parser = argparse.ArgumentParser(description='Run or rehearse the Talo Wi-Fi demo.')
+    parser.add_argument('--check', action='store_true', help='Rehearse offline with generated audio.')
+    args = parser.parse_args()
+    if args.check:
+        try:
+            rehearse_offline()
+        except (RuntimeError, OSError) as error:
+            parser.exit(1, f'Rehearsal failed: {error}\n')
+        return
+
     from waitress import serve
     app=create_local_app();port=int(os.getenv('TALO_PORT','8766'))
     print('\nTalo local demo — pairing code:',app.config['PAIRING_CODE'],flush=True)
@@ -195,6 +287,7 @@ def main():
             probe.connect(('10.255.255.255',9));addresses.add(probe.getsockname()[0])
     except OSError:pass
     for address in sorted(addresses):print('Android, same Wi-Fi: http://'+address+':'+str(port),flush=True)
+    threading.Thread(target=warm_local_model, daemon=True).start()
     threading.Timer(1,lambda:webbrowser.open('http://localhost:'+str(port))).start()
     serve(app,host='0.0.0.0',port=port,threads=8)
 if __name__=='__main__':main()

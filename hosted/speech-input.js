@@ -8,12 +8,16 @@
       this.running = true;
       try {
         const stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
-        if (!this.running) { stream.getTracks().forEach(t => t.stop()); return; }
+        if (!this.running || this.ending) {
+          stream.getTracks().forEach(track => track.stop());
+          this.abort();
+          return;
+        }
         this.stream = stream;
         const Context = window.AudioContext || window.webkitAudioContext;
         this.context = new Context();
         await this.context.resume();
-        if (!this.running) return;
+        if (!this.running || this.ending) { this.abort(); return; }
         this.analyser = this.context.createAnalyser();
         this.context.createMediaStreamSource(stream).connect(this.analyser);
         this.analyser.fftSize = 512;
@@ -38,18 +42,20 @@
         this.owner.onphasechange?.({phase:"transcribing"});
         const blob = new Blob(chunks, {type:mime});
         this.controller = new AbortController();
+        const deadline = setTimeout(() => this.controller.abort(), 35000);
         try {
           const response = await fetch('/api/transcribe',{method:'POST',credentials:'same-origin',headers:{'Content-Type':mime},body:blob,signal:this.controller.signal});
           const data = await response.json();
           if (!this.running) return;
           if (!response.ok) { this.fail(response.status === 401 ? 'session-expired' : 'network',data.error); return; }
-          if (data.text) {
+          if (data.text && (!window.TaloPlayback || window.TaloPlayback.micAllowed())) {
             const result = [{transcript:data.text,confidence:0}]; result.isFinal = true;
             this.owner.onresult?.({results:[result],resultIndex:0});
           }
           if (!this.running) return;
           if (this.owner.continuous && !this.ending) this.record(); else this.abort();
         } catch (error) { if (this.running) this.fail('network'); }
+        finally { clearTimeout(deadline); }
       };
       recorder.onerror = () => this.fail('audio-capture');
       recorder.start();

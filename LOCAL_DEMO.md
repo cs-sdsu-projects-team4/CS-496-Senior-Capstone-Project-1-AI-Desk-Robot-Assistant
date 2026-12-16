@@ -2,7 +2,7 @@
 
 ## Windows laptop
 
-Clone/download the repository, open its folder, and double-click **Start Demo.cmd** (or run `".\Start Demo.cmd"` in PowerShell). Requires Windows with winget (App Installer). The first setup needs internet and downloads Python 3.12, Ollama, Qwen2.5 1.5B (~1 GB), FFmpeg, Piper/Ryan voice and the English Vosk speech model. Later launches reuse the downloaded dependencies. Setup stops on errors rather than pretending success. Windows setup has been prepared and reviewed but has not been executed on a Windows machine in this session.
+Clone/download the repository, open its folder, and double-click **Start Demo.cmd** (or run `".\Start Demo.cmd"` in PowerShell). Requires Windows with winget (App Installer). The first setup needs internet and downloads Python 3.12, Ollama, Qwen2.5 1.5B (~1 GB), FFmpeg, Piper/Ryan voice and the English Vosk speech model. Later launches reuse the downloaded dependencies. Talo preloads Ollama after launch and keeps the model loaded for 15 minutes after use. Setup stops on errors rather than pretending success. Windows setup has been prepared and reviewed but has not been executed on a Windows machine in this session.
 
 Allow Python through Windows Firewall for **Private networks** when prompted. Keep the terminal open. It prints a pairing code and addresses:
 
@@ -10,6 +10,15 @@ Allow Python through Windows Firewall for **Private networks** when prompted. Ke
 - Android on the same Wi-Fi: http://YOUR-LAPTOP-PRIVATE-IP:8766
 
 Use any demo email and the printed pairing code as the password. There is no Supabase/cloud-account dependency for local login or history. Different email labels have separate local histories. New logins begin blank; saved conversations remain in the sidebar. In Settings, select **Local AI · Ollama** to test the local model. Automatic tries configured cloud providers first, then Ollama. Cloud keys are optional: put them in an ignored `.env` file using the names OPENROUTER_API_KEY and GEMINI_API_KEY. Never commit that file.
+
+Run the rehearsal and then start the presentation server from the repository in PowerShell:
+
+```powershell
+& ".\Start Demo.cmd" -Check
+& ".\Start Demo.cmd" -Offline
+```
+
+The first command runs pairing, offline playback, English transcription, a local model question and chat reopening using generated audio and a temporary database. The second starts the demo with cloud providers disabled. In the laptop browser press **Start conversation** and ask “What is nine times nine?” The expected reply is 81, spoken by Ryan. If the room microphone misses the question, type it in the same chat. For the phone portion, use the printed Wi-Fi address and show the same local assistant from Android. If the venue Wi-Fi isolates devices, the laptop browser still works at localhost.
 
 ## Android
 

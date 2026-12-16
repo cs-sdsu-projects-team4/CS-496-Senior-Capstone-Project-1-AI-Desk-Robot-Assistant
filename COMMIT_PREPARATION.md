@@ -37,7 +37,7 @@ git diff --cached
 After reviewing the staged code, the owner can commit and push. Use the co-author trailers below for teammates who contributed to this change; repository collaborator access already exists independently of these credits.
 
 ```bash
-git commit -m "Add Windows LAN demo, Android destinations and stable voice controls" \
+git commit -m "Rehearse and stabilize the offline Talo demo" \
   -m "Co-authored-by: Beka Kutsurua <110105024+Beka-Kutsurua@users.noreply.github.com>
 Co-authored-by: rafo-77 <156901424+rafo-77@users.noreply.github.com>
 Co-authored-by: Abajyan1234 <210424311+Abajyan1234@users.noreply.github.com>
@@ -82,3 +82,10 @@ Validation: 26 hosted Python tests, account/thread ownership PostgreSQL tests, i
 Adds `Start Demo.cmd`, `Setup-Demo.ps1`, `local_demo.py`, `requirements-demo.txt` and `LOCAL_DEMO.md`. Shared UI supports local Ollama, SQLite accounts paired by a terminal code, private chat threads, offline Ryan playback and English Vosk transcription. Android 0.3.0 selects hosted or private-LAN HTTP destinations. A generated-manifest plugin permits cleartext LAN traffic while WebView navigation rejects public HTTP. Test on trusted private Wi-Fi only.
 
 Real Linux checks: Qwen2.5 1.5B answered a math question (~5 seconds cold), Ryan synthesized WAV audio, and offline Vosk transcribed a synthetic recording (it misheard the name Talo as hello, so wake recognition is not guaranteed). Starting conversation mode now immediately opens its active window. Windows setup is prepared but has not run on Windows. Details and limitations are in LOCAL_DEMO.md. No commits or pushes were made by the assistant.
+
+
+Follow-up robustness checks: eight local API tests, 26 hosted backend tests, browser chat/draft/history regression and browser playback/cancellation/timeout/echo regression pass. Additional fixes cover Unicode pairing failures, malformed request bodies, invalid IDs/offsets, local name persistence and memory-off behavior, saved-chat pagination restoration, cloud voice deadlines and pending-playback cancellation. Windows startup checks Python availability and waits for Ollama. Windows execution is still unverified on actual Windows.
+
+The follow-up demo pass also verified chat switching while the archive request is slow, fails, or is canceled. Android showed the corrected Settings layout, received a real Ollama answer over Wi-Fi, and started playback with Ryan. The browser completed the same local answer and WAV playback flow. Windows dependency resolution succeeded for 64-bit Python 3.12. Running Start Demo.cmd on Windows remains the outstanding platform check.
+
+The offline rehearsal completed through the CLI and through a browser using a prerecorded microphone input. Both reached the real Vosk, Ollama and Ryan playback paths. The new Windows launcher switches run the same rehearsal (-Check) or start the cloud-disabled demo (-Offline). The PowerShell script parsed successfully with Microsoft's PowerShell parser on Linux. Windows installation and live phone speech in the presentation room remain unverified.
