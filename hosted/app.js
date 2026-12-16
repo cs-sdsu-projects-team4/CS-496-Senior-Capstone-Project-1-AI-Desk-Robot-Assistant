@@ -4,8 +4,10 @@
   let user = null,
     busy = false,
     version = 0;
-  let recognition = null;
-  const SpeechRecognition =
+  let transientHistory = [];
+  let recognition = null,
+    activeRequest = null;
+  let SpeechRecognition =
     window.SpeechRecognition || window.webkitSpeechRecognition;
   const translations = {
     preferredName: "სახელი, რომელიც ტალომ უნდა დაიმახსოვროს",
@@ -25,6 +27,8 @@
     dictationDenied:
       "მიკროფონზე წვდომა დაბლოკილია. შეამოწმე ბრაუზერის ნებართვები ან აკრიფე შეტყობინება.",
     dictationEmpty: "მეტყველება ვერ ამოვიცანი. სცადე ხელახლა ან აკრიფე ტექსტი.",
+    conversationHint:
+      "ერთხელ თქვი „ტალო“, შემდეგ ჩვეულებრივ ესაუბრე. 30 წამიანი პაუზის შემდეგ ტალო თავის სახელს დაელოდება. შესაწყვეტად თქვი „გათიშე“. მოსმენა გრძელდება მხოლოდ მაშინ, როცა ეს გვერდი ჩანს.",
     title: "შენი მაგიდის ასისტენტი",
     system: "სისტემის თემა",
     light: "ნათელი",
@@ -41,8 +45,9 @@
     settings: "პარამეტრები და კონფიდენციალურობა",
     provider: "AI სერვისი",
     automatic: "ავტომატური · ჯერ OpenRouter, შემდეგ Gemini",
-    consent:
-      "შეინახე შეტყობინებები ჩემს ანგარიშზე და გაუგზავნე ბოლო საუბრის კონტექსტი არჩეულ AI სერვისს.",
+    consent: "ტალოს მეხსიერება · საუბრების ჩემს ანგარიშზე შენახვა",
+    memoryLocation:
+      "ტალო საუბრებს საკუთარ მონაცემთა ბაზაში ინახავს, Gemini-სა და OpenRouter-ისგან დამოუკიდებლად. სერვისის შეცვლისას შენახული მეხსიერება რჩება. ბოლო კონტექსტი არჩეულ სერვისს ეგზავნება.",
     speak: "პასუხების გახმოვანება ბრაუზერის ხმებით",
     voice: "ხმა",
     volume: "ხმის სიმაღლე",
@@ -170,9 +175,11 @@
     stopRecognition();
     busy = false;
     user = null;
+    window.dispatchEvent(new Event("talo:logout"));
     stopSpeech();
     $("workspace").hidden = true;
     $("login").hidden = false;
+    transientHistory = [];
     $("messages").replaceChildren();
     $("message").value = "";
     $("password").value = "";
@@ -183,10 +190,11 @@
     $("dictation-status").textContent = "";
     $("send").disabled = false;
   }
-  async function api(path, data) {
+  async function api(path, data, signal) {
     const response = await fetch(path, {
       method: data === undefined ? "GET" : "POST",
       credentials: "same-origin",
+      signal,
       headers: data === undefined ? {} : { "Content-Type": "application/json" },
       body: data === undefined ? undefined : JSON.stringify(data),
     });
@@ -213,6 +221,8 @@
     const profile = await api("/api/profile");
     if (generation !== version) return;
     user = me;
+    transientHistory = [];
+    $("consent").checked = true;
     $("preferred-name").value = profile.display_name || "";
     $("login").hidden = true;
     $("workspace").hidden = false;
@@ -263,33 +273,46 @@
     stopRecognition();
     const text = $("message").value.trim();
     if (!text) return;
-    if (!$("consent").checked) {
-      $("chat-status").textContent = t("saveConsent");
-      document.querySelector("details").open = true;
-      $("consent").focus();
-      return;
-    }
     const generation = version;
     busy = true;
+    activeRequest = new AbortController();
     $("send").disabled = true;
     stopSpeech();
     message(text, "user");
     $("message").value = "";
     $("chat-status").textContent = t("thinkingStatus");
     try {
-      const answer = await api("/api/chat", {
-        message: text,
-        provider: $("provider").value,
-        consent: true,
-      });
+      const answer = await api(
+        "/api/chat",
+        {
+          message: text,
+          provider: $("provider").value,
+          consent: true,
+          saveHistory: $("consent").checked,
+          messages: transientHistory.slice(-8),
+        },
+        activeRequest.signal,
+      );
       if (generation !== version) return;
       message(answer.reply, "assistant");
+      transientHistory.push(
+        { role: "user", text: text.slice(0, 3500) },
+        { role: "model", text: answer.reply.slice(0, 3500) },
+      );
+      transientHistory = transientHistory.slice(-8);
       if (answer.displayName) $("preferred-name").value = answer.displayName;
       $("chat-status").textContent =
         t("replied") +
         answer.provider +
         (answer.memoryWarning ? " · " + t("memory") : "");
-      if ($("speak").checked && "speechSynthesis" in window) {
+      window.dispatchEvent(
+        new CustomEvent("talo:reply", { detail: { reply: answer.reply } }),
+      );
+      if (
+        $("speak").checked &&
+        "speechSynthesis" in window &&
+        !window.taloConversationActive
+      ) {
         const speech = new SpeechSynthesisUtterance(answer.reply);
         speech.volume = Number($("volume").value);
         speech.voice =
@@ -310,7 +333,9 @@
     } finally {
       if (generation === version) {
         busy = false;
+        activeRequest = null;
         $("send").disabled = false;
+        window.dispatchEvent(new Event("talo:idle"));
       }
     }
   };
@@ -403,6 +428,32 @@
       stopRecognition();
       stopSpeech();
     }
+  });
+  window.taloVoice = Object.freeze({
+    ready: () => Boolean(user && Object.values(user.providers).some(Boolean)),
+    busy: () => busy,
+    send: (text) => {
+      $("message").value = text;
+      $("chat-form").requestSubmit();
+    },
+    cancel: () => {
+      version++;
+      activeRequest?.abort();
+      activeRequest = null;
+      busy = false;
+      stopSpeech();
+      $("send").disabled =
+        !user || !Object.values(user.providers).some(Boolean);
+    },
+  });
+  window.addEventListener("talo:native-ready", () => {
+    SpeechRecognition =
+      window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      $("dictate").disabled = false;
+      $("dictation-status").textContent = "";
+    }
+    voices();
   });
   $("stop").onclick = stopSpeech;
   $("message").addEventListener("input", stopSpeech);

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Talo",
     "slug": "talo-capstone",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "scheme": "talo",
@@ -14,17 +14,26 @@
       "package": "org.talo.capstone",
       "permissions": [],
       "blockedPermissions": [
-        "android.permission.RECORD_AUDIO",
         "android.permission.CAMERA",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.VIBRATE"
-      ]
+      ],
+      "versionCode": 2
     },
     "extra": {
-      "note": "Web companion; physical robot pairing and native speech are not implemented."
-    }
+      "note": "Native foreground speech input/output; robot pairing remains planned."
+    },
+    "plugins": [
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Talo to hear your requests while conversation mode is on.",
+          "speechRecognitionPermission": "Allow Talo to recognize your requests. Recognition may use your device speech service."
+        }
+      ]
+    ]
   }
 }

@@ -10,6 +10,8 @@
     <title>Talo · Your desk companion</title>
     <link rel="stylesheet" href="/hosted/style.css" />
     <script defer src="/hosted/app.js"></script>
+    <script defer src="/hosted/voice-state.js"></script>
+    <script defer src="/hosted/conversation.js"></script>
   </head>
   <body>
     <main>
@@ -110,9 +112,8 @@
               <option value="openrouter">OpenRouter</option>
               <option value="gemini">Gemini</option></select
             ><label class="check"
-              ><input id="consent" type="checkbox" /><span data-i18n="consent"
-                >Save my messages to my account and send recent conversation
-                context to the selected AI provider.</span
+              ><input id="consent" type="checkbox" checked /><span data-i18n="consent"
+                >Use Talo memory · save conversations to my account</span
               ></label
             ><label class="check"
               ><input id="speak" type="checkbox" /><span data-i18n="speak"
@@ -139,6 +140,23 @@
             </p>
           </div>
         </details>
+        <section
+          id="conversation-panel"
+          data-state="off"
+          aria-label="Hands-free conversation"
+        >
+          <button id="conversation-toggle" type="button">
+            Start conversation
+          </button>
+          <span id="conversation-status" role="status"></span>
+          <p id="last-heard" class="hint" aria-live="polite"></p>
+          <p class="hint" data-i18n="conversationHint">
+            Say “Talo” once, then talk naturally. After 30 seconds of silence
+            Talo waits for its name. Say “hang up” to stop. Listening continues
+            only while this page is visible.
+          </p>
+        </section>
+        <p class="hint" data-i18n="memoryLocation">Talo saves your chats in its own database, independently of Gemini or OpenRouter. Switching providers keeps the same saved memory. Recent context is sent to the provider you choose.</p>
         <div id="messages" role="log" aria-live="polite"></div>
         <p id="chat-status" role="status"></p>
         <form id="chat-form">

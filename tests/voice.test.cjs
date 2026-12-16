@@ -1,0 +1,9 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {TaloVoiceState}=require('../hosted/voice-state.js');
+test('requires Talo to activate, then allows follow-ups without repeating the name',()=>{const s=new TaloVoiceState();s.start();assert.equal(s.receive('hello there',100).type,'ignore');assert.deepEqual(s.receive('Talo, how are you?',100),{type:'message',text:'how are you?'});assert.deepEqual(s.receive('What day is it?',500),{type:'message',text:'What day is it?'});});
+test('expires after 30 seconds and accepts an utterance begun inside the window',()=>{const s=new TaloVoiceState();s.start();s.receive('Talo',100);assert.equal(s.receive('A new question',30101).type,'ignore');s.receive('Talo',40000);assert.equal(s.receive('Long request',71000,true).type,'message');});
+test('bye returns to wake listening while hang up disables it',()=>{const s=new TaloVoiceState();s.start();s.receive('Talo',0);assert.equal(s.receive('bye',1).type,'finish');assert.equal(s.enabled,true);assert.equal(s.receive('another person talking',2).type,'ignore');assert.equal(s.receive('hang up',3).type,'hangup');assert.equal(s.enabled,false);assert.equal(s.receive('Talo',4).type,'ignore');});
+test('supports name-only activation, variants and Georgian wake name',()=>{for(const name of ['Talo','Hey Tallo','Taylor','ტალო']){const s=new TaloVoiceState();s.start();assert.equal(s.receive(name,0).type,'wake');assert.equal(s.active(1),true);}});
+test('smart apostrophe done command and stop are commands, not model requests',()=>{const s=new TaloVoiceState();s.start();s.receive('Talo',0);assert.equal(s.receive('stop talking',1).type,'interrupt');assert.equal(s.receive('I’m done',2).type,'finish');});
+test('an ordinary hello never wakes the assistant',()=>{const s=new TaloVoiceState();s.start();for(const text of ['Hello','hello how are you','my name is Talo'])assert.equal(s.receive(text,1).type,'ignore');});

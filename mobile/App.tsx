@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -13,9 +13,10 @@ import {
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { WebView } from "react-native-webview";
+import { nativeVoiceScript, useNativeVoice } from "./NativeVoice";
 
 // Public website URL only. Never put provider keys or account passwords here.
-const configuredUrl = process.env.EXPO_PUBLIC_TALO_URL || "";
+const configuredUrl = process.env.EXPO_PUBLIC_TALO_URL || "https://talo-assistant.onrender.com";
 function validUrl(value: string): string | null {
   try {
     const url = new URL(value);
@@ -36,6 +37,8 @@ export default function App() {
   const [origin, setOrigin] = useState(validUrl(configuredUrl));
   const [entry, setEntry] = useState(configuredUrl);
   const [setupError, setSetupError] = useState(false);
+  const web = useRef<WebView<object>>(null);
+  const voice = useNativeVoice(origin, web);
   function connect() {
     const value = validUrl(entry.trim());
     if (value) {
@@ -130,6 +133,12 @@ export default function App() {
         </View>
       ) : (
         <WebView<object>
+          ref={web}
+          injectedJavaScriptBeforeContentLoaded={nativeVoiceScript}
+          injectedJavaScriptBeforeContentLoadedForMainFrameOnly
+          onMessage={voice.onMessage}
+          onLoadStart={voice.reset}
+          onLoadEnd={() => web.current?.injectJavaScript(nativeVoiceScript)}
           source={{ uri: origin + "/" }}
           originWhitelist={[origin]}
           startInLoadingState

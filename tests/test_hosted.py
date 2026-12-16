@@ -62,6 +62,15 @@ class HostedTests(unittest.TestCase):
             self.assertIn('Davit', ai.call_args.args[3])
             self.assertEqual(remote.call_args_list[-1].kwargs['json']['user_id'],USER_A)
 
+    def test_memory_off_uses_session_context_without_database_access(self):
+        context = [{'role':'user','text':'My name is Davit'}]
+        with patch('hosted_app.requests.request', return_value=self.response({'id':USER_A})) as remote, patch('hosted_app.providers.bounded_cloud_reply',return_value='Hello Davit') as ai:
+            result=self.client.post('/api/chat',json={'message':'Hi','consent':True,'saveHistory':False,'messages':context},headers={'Origin':ORIGIN})
+            self.assertEqual(result.status_code,200)
+            self.assertFalse(result.json['archived'])
+            self.assertEqual(remote.call_count,1)
+            self.assertEqual(ai.call_args.args[2],context + [{"role":"user","text":"Hi"}])
+
     def test_missing_consent_prevents_provider_call(self):
         with patch('hosted_app.requests.request',return_value=self.response({'id':USER_A})),patch('hosted_app.providers.bounded_cloud_reply') as ai:
             result=self.client.post('/api/chat',json={'message':'Hi'},headers={'Origin':ORIGIN})

@@ -312,3 +312,40 @@ button:disabled {
   font-size: 0.85rem;
   color: var(--muted);
 }
+#conversation-panel {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--soft);
+}
+#conversation-panel p {
+  flex: 1 1 100%;
+  margin: 0;
+}
+#conversation-status {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+#conversation-panel[data-state="active"],
+#conversation-panel[data-state="speaking"] {
+  border-color: #5cbf96;
+  box-shadow: 0 0 0 3px #5cbf9622;
+}
+#conversation-panel[data-state="waiting"] {
+  border-color: #cba45e;
+}
+#conversation-panel[data-state]:not([data-state="off"]) #conversation-toggle {
+  background: #a63848;
+  color: #fff;
+}
+#chat-form textarea {
+  min-height: 62px;
+}
+#messages {
+  height: clamp(180px, 32dvh, 400px);
+}
