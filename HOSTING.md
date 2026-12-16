@@ -2,9 +2,13 @@
 
 ## Current status
 
-The hosted application is implemented locally but is **not deployed**. The assistant has not staged, committed or pushed any code. The free Supabase organization **Talo Capstone** exists. Its new-project form is prepared with project name **Talo**, awaiting the owner's database password. Render's new-service form is prepared for the correct capstone repository, Python 3, Frankfurt and **$0/month Free** compute, with the build/start commands and `/healthz`. These are unsaved forms, not running hosting resources.
+Talo is now deployed at **https://talo-assistant.onrender.com** on Render's **$0/month Free** plan. Service: `srv-dch3de7lot8c739qh00g`; initial deployment: `dep-dch3df7lot8c739qh2j0`, source revision `9ab5fed` (pushed by the owner). Render reports Deploy succeeded / Live. `/healthz` returns HTTP 200 with hosted mode. The public login page loads; protected account/history/profile/chat endpoints reject unauthenticated requests, and cross-origin POST requests return 403.
 
-The connected HONOR has the final ARM64 Android companion installed and launch-tested. Its APK signature and minimal-permission manifest are verified. It currently opens website setup because no real hosted Talo address exists. The artifact is outside Git at `../.private/builds/Talo-companion-arm64-test.apk`; it uses a debug certificate for capstone testing, despite being built in release mode. It includes its JavaScript bundle and does not need Metro. It is not an app-store release.
+The free Supabase **Talo Capstone / Talo** project is `shyibrobovceewcwpgsw` in Ireland. Both migrations are applied. All five ownership policies were queried in the real database, and anonymous Data API calls to both tables return 401. Public registration is disabled. Supabase's Site URL points to the real Talo website. Server environment variables are configured in Render, with provider secrets kept out of Git and the browser. The deployed revision uses an explicit matching PUBLIC_ORIGIN; the uncommitted local refinement can default to Render's RENDER_EXTERNAL_URL.
+
+There are no Talo application users yet. The Supabase Create a new user form is open so the owner can choose an app email and password; this is separate from the database password. Genuine authenticated chat, save/reload and cross-account end-to-end checks are pending that first account. No account password was invented or reused.
+
+The connected HONOR has the final ARM64 Android companion installed and launch-tested. Its APK signature and minimal-permission manifest are verified. It has been pointed at the real hosted Talo address; the initial native setup and keyboard behavior were tested on-device. The artifact is outside Git at `../.private/builds/Talo-companion-arm64-test.apk`; it uses a debug certificate for capstone testing, despite being built in release mode. It includes its JavaScript bundle and does not need Metro. It is not an app-store release.
 
 ## Architecture
 
@@ -28,7 +32,7 @@ The current single-process limiter allows 30 chat attempts/user/hour and 150 tot
 
 ## Verification completed
 
-- 19 Python backend tests pass, including authorization failures, cross-origin rejection, account-scoped history/profile writes, secure cookies, provider routing and persistent-name context.
+- 20 Python backend tests pass, including authorization failures, cross-origin rejection, account-scoped history/profile writes, secure cookies, provider routing and persistent-name context.
 - The actual SQL migrations pass cross-account reads/writes, profile upsert isolation, anonymous-access rejection and deletion restrictions in ephemeral PGlite PostgreSQL. Its auth.uid fixture models verified identities; live Supabase JWT/project integration remains untested.
 - Browser UI checks with mocked HTTP services and a simulated recognizer pass for themes, language, consent, profile editing, dictation review and cancellation on logout. Phone/desktop widths have no horizontal overflow.
 - The hosted login layout was inspected in Brave on the actual HONOR phone.
@@ -37,14 +41,13 @@ The current single-process limiter allows 30 chat attempts/user/hour and 150 tot
 - Android release-mode compilation, signature verification, installation and launch succeed. The setup keyboard layout and rejection of HTTP origins were tested on the actual phone.
 - The latest iOS JavaScript bundle exports. The manual iOS workflow passes actionlint. No native iOS build or signing workflow has run.
 
-## Remaining deployment steps
+## Remaining activation and release steps
 
-1. **Owner enters a new database password** in the open Supabase form and creates the free Talo project. New credential entry requires the owner; do not put the password in chat.
-2. Apply `migrations/001_hosted_history.sql`, then `migrations/002_hosted_profile.sql`, in that new project's SQL editor. Do not use the blood-donation database. Public registration should be disabled for this invited-team demo. Create/invite the team's users using Supabase Authentication.
-3. Configure Render with `PUBLIC_ORIGIN`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and at least one provider key from `hosted.env.example`. Provider keys belong only in runtime secrets. Use the actual assigned HTTPS origin, not a guessed URL.
-4. **Owner reviews and runs the Git commands** in COMMIT_PREPARATION.md. The existing GitHub revision lacks these new hosting entrypoints until that push. Deploying before it will fail. Automatic deployment is off in both the Blueprint and the prepared dashboard form.
-5. Deploy on Free. Verify `/healthz`, actual login and provider requests, persisted history after reload, and isolation between two real users. Exercise the real Supabase API with another user's ID, not just the frontend.
-6. Enter the resulting HTTPS origin in the Android companion and test login cookies, logout/expiry and browser voice behavior in the WebView. Only then present it as an end-to-end hosted demo.
+1. In the open Supabase **Create a new user** form, the owner chooses the first app email/password and creates the account. The database password is not an app login. New credential entry must be completed by the owner. No confirmation email is sent by this form.
+2. Sign in at https://talo-assistant.onrender.com or through the installed Android companion. Verify a real provider reply, persisted preferred name/history after reload and logout/session expiry.
+3. Create a second actual account and verify that neither can read the other's records through the Data API. Embedded PostgreSQL policy tests and anonymous rejection checks already pass; they do not replace actual JWT end-to-end validation.
+4. Review and manually commit/push the remaining local changes using COMMIT_PREPARATION.md. The initial hosting code is already deployed from the owner's push; these follow-up changes include the Render-origin fallback and updated deployment status. Automatic deployments are off, so a later push alone does not redeploy.
+5. After the owner pushes, manually deploy the new revision and repeat the relevant smoke checks. Physical device pairing and native microphone integration remain future work.
 
 ## iOS artifacts
 

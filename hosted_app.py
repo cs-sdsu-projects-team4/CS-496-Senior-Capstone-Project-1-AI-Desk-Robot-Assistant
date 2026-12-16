@@ -28,7 +28,7 @@ def create_app(config=None):
     app = Flask(__name__, static_folder=None)
     app.config.update(MAX_CONTENT_LENGTH=40000, SUPABASE_URL=os.getenv('SUPABASE_URL', '').rstrip('/'),
                       SUPABASE_PUBLISHABLE_KEY=os.getenv('SUPABASE_PUBLISHABLE_KEY', ''),
-                      PUBLIC_ORIGIN=os.getenv('PUBLIC_ORIGIN', '').rstrip('/'),
+                      PUBLIC_ORIGIN=os.getenv('PUBLIC_ORIGIN', os.getenv('RENDER_EXTERNAL_URL', '')).rstrip('/'),
                       OPENROUTER_API_KEY=os.getenv('OPENROUTER_API_KEY', ''),
                       GEMINI_API_KEY=os.getenv('GEMINI_API_KEY', ''),
                       SECURE_COOKIES=True)

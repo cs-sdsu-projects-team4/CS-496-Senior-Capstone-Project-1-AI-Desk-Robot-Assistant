@@ -9,8 +9,6 @@ services:
     healthCheckPath: /healthz
     autoDeploy: false
     envVars:
-      - key: PUBLIC_ORIGIN
-        sync: false
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_PUBLISHABLE_KEY

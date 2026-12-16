@@ -23,6 +23,11 @@ class HostedTests(unittest.TestCase):
         obj.raise_for_status.return_value = None
         return obj
 
+    def test_render_origin_is_selected_without_guessing_hostname(self):
+        with patch.dict('os.environ', {'SUPABASE_URL':'https://test.supabase.co','SUPABASE_PUBLISHABLE_KEY':'test-public-key','RENDER_EXTERNAL_URL':'https://actual-assigned-name.onrender.com'}, clear=True):
+            app=create_app({'TESTING':True})
+            self.assertEqual(app.config['PUBLIC_ORIGIN'],'https://actual-assigned-name.onrender.com')
+
     def test_missing_session_never_calls_provider(self):
         self.client.delete_cookie('talo_access',path='/api')
         with patch('hosted_app.requests.request') as remote:

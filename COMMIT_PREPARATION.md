@@ -48,3 +48,5 @@ git push origin main
 Pushing does not by itself provision Supabase or provide environment secrets. Complete the remaining HOSTING.md steps before presenting a live hosted demo. The assistant has not run the staging, commit or push commands above.
 
 Latest validation: 19 Python tests, embedded PostgreSQL ownership-policy tests, mobile TypeScript/lint, 20 Expo Doctor checks, Android native compilation/install/launch and iOS JavaScript export passed. The manual iOS workflow passed actionlint but has not run on macOS. One real OpenRouter free request returned 180 for 9 × 20. Native HTTPS validation and the keyboard layout were checked on the HONOR. Hosting still awaits database provisioning and the owner's manual push.
+
+Hosting is now live at https://talo-assistant.onrender.com from the owner-pushed 9ab5fed revision. Supabase migrations and private registration are configured. Remaining changes document the real deployment and add an optional Render-origin fallback. A first app account must still be created in the prepared Supabase form; its email/password are distinct from the database credentials.
