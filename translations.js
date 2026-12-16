@@ -11,7 +11,7 @@
     'Let the local model search the web when available':'ლოკალურმა მოდელმა შეძლოს ინტერნეტში ძიება', 'This sends the current question to a web search service when the local model is used. Search may be blocked or unavailable; turn it off for offline-only questions.':'ლოკალური მოდელის გამოყენებისას მიმდინარე კითხვა საძიებო სერვისს ეგზავნება. ძიება შეიძლება დაიბლოკოს ან მიუწვდომელი იყოს; სრულად ოფლაინ მუშაობისთვის გამორთე.',
     'Appearance':'გარეგნობა', 'System theme':'სისტემის თემა', 'Light mode':'ნათელი თემა', 'Dark mode':'მუქი თემა', 'Language':'ენა',
     '2. Use project keys stored on this computer':'2. ამ კომპიუტერში შენახული პროექტის გასაღებების გამოყენება', 'For a cloud mode, check this box or enable a custom key below. The local server reads the private key file. Custom keys take precedence. Local mode does not need a key.':'ონლაინ რეჟიმისთვის მონიშნე ეს ველი ან ქვემოთ შეიყვანე პირადი გასაღები. ლოკალური სერვერი კითხულობს დაცულ ფაილს. პირად გასაღებს უპირატესობა ენიჭება. ლოკალურ რეჟიმს გასაღები არ სჭირდება.',
-    'Require “Talo” before each spoken request':'ყოველი ხმოვანი თხოვნის წინ მოითხოვე „Talo“', 'Go to sleep':'დაიძინე', 'Start name listening':'სახელზე მოსმენის დაწყება', 'Stop name listening':'სახელზე მოსმენის შეწყვეტა',
+    'Say “Talo” to start a conversation':'საუბრის დასაწყებად თქვი „Talo“', 'Go to sleep':'დაიძინე', 'Start name listening':'სახელზე მოსმენის დაწყება', 'Stop name listening':'სახელზე მოსმენის შეწყვეტა',
     'Name listening is off. You can still use the Speak button.':'სახელზე მოსმენა გამორთულია. შეგიძლია გამოიყენო ღილაკი „ილაპარაკე“.', 'When this is checked, continuing to chat starts conversation mode and requests microphone access. The microphone stays on until you stop it. Anyone can activate Talo.':'თუ მონიშნულია, ჩატში გადასვლისას საუბრის რეჟიმი ჩაირთვება და მიკროფონზე წვდომას მოითხოვს. მიკროფონი ჩართული დარჩება, სანამ არ გამორთავ. Talo-ს გააქტიურება ნებისმიერს შეუძლია.',
     'Gemini API key (optional)':'Gemini-ის API გასაღები (არასავალდებულო)', 'OpenRouter API key (optional)':'OpenRouter-ის API გასაღები (არასავალდებულო)', 'Enable AI':'AI-ის ჩართვა', 'Disconnect':'გამორთვა', 'Enable OpenRouter':'OpenRouter-ის ჩართვა', 'Disconnect OpenRouter':'OpenRouter-ის გამორთვა', 'Get a key':'გასაღების მიღება',
     "The key stays in this tab's memory until you disconnect or close it. Your messages are sent to Google when AI is enabled.":'გასაღები ამ ჩანართის მეხსიერებაში რჩება მის გამორთვამდე ან ჩანართის დახურვამდე. AI-ის ჩართვისას შენი შეტყობინებები Google-ს ეგზავნება.',
@@ -58,7 +58,7 @@
       if (node.nodeValue !== next) node.nodeValue = next;
     } else if (node.nodeType === Node.ELEMENT_NODE) {
       if (node.hasAttribute('placeholder')) {
-        const values = {'Paste your key here':'ჩასვი გასაღები', 'Paste your OpenRouter key':'ჩასვი OpenRouter-ის გასაღები', 'For example: You are a friendly tabletop robot assistant.':'მაგალითად: შენ მეგობრული მაგიდის ასისტენტი ხარ.', 'Try: remind me to stretch in 5 minutes':'დაუსვი ტალოს კითხვა'};
+        const values = {'Paste your key here':'ჩასვი გასაღები', 'Paste your OpenRouter key':'ჩასვი OpenRouter-ის გასაღები', 'For example: You are a friendly tabletop robot assistant.':'მაგალითად: შენ მეგობრული მაგიდის ასისტენტი ხარ.', 'Ask Talo a question':'დაუსვი ტალოს კითხვა'};
         let original = attrOriginals.get(node); if (!original) { original = node.getAttribute('placeholder'); attrOriginals.set(node, original); }
         node.setAttribute('placeholder', lang === 'ka' ? (values[original] || original) : original);
       }

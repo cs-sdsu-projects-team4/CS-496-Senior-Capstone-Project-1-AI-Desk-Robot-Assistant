@@ -8,3 +8,27 @@
 .face.awake{background:#9deac8;color:#176744;box-shadow:0 0 0 6px #9deac855,0 0 28px #54ce9399;transition:box-shadow .2s,background .2s}
 html[data-theme="dark"]{color-scheme:dark;background:#161421;color:#efecfa}html[data-theme="dark"] body{background:#161421;color:#efecfa}html[data-theme="dark"] .card{background:#242132;border-color:#3d3851}html[data-theme="dark"] .ai-settings,html[data-theme="dark"] .message:not(.user),html[data-theme="dark"] .typing-indicator{background:#353046;color:#efecfa}html[data-theme="dark"] input:not([type=checkbox]),html[data-theme="dark"] textarea,html[data-theme="dark"] select{background:#201d2c;color:#f5f1ff;border-color:#5b546c}html[data-theme="dark"] .secondary{background:#49405e;color:#f4efff}html[data-theme="dark"] .hint,html[data-theme="dark"] #status,html[data-theme="dark"] #empty,html[data-theme="dark"] footer,html[data-theme="dark"] header p{color:#c9c2d8}html[data-theme="dark"] .setup-banner{background:#4a242b;border-color:#ad5960;color:#ffe4e2}html[data-theme="dark"] .setup-link{color:#ffe4e2}html[data-theme="dark"] .link{color:#c6b4ff}html[data-theme="dark"] #ai-status{color:#d4c4ff}
 select,textarea{max-width:100%}select{font:inherit;padding:9px;border-radius:9px;border:1px solid #d9d5e9}.key-row input{flex:1 1 180px;min-width:0}.options label{display:inline-flex;align-items:center;gap:6px}#voice-volume{width:130px;min-width:70px;padding:0;flex:0 1 130px}@media(max-width:600px){.heading{align-items:flex-start}.settings-button{width:100%}.options{gap:12px}.key-row button{flex:1 1 auto}.messages{height:clamp(220px,45vh,420px)}.message{max-width:95%}#chat-form button{flex:1 1 auto}.ai-settings{overflow-wrap:anywhere}}
+
+/* Larger touch targets and a readable chat area on phones. */
+button, select { min-height: 44px; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #b8a8f0; outline-offset: 2px; }
+.messages { overscroll-behavior: contain; }
+.message { line-height: 1.5; }
+@media (max-width: 600px) {
+  main { padding: 20px max(14px, env(safe-area-inset-right)) 28px max(14px, env(safe-area-inset-left)); }
+  header { margin-bottom: 20px; gap: 12px; }
+  header p { line-height: 1.45; }
+  .card { margin: 12px 0; padding: 16px; border-radius: 18px; }
+  .heading { gap: 10px; }
+  .heading h2 { flex: 1 1 100%; }
+  .settings-button { width: auto; flex: 1 1 100%; }
+  .messages { height: clamp(260px, 42dvh, 440px); padding: 14px 0; }
+  #chat-form { gap: 8px; }
+  #chat-form input { min-height: 48px; font-size: 16px; }
+  .conversation-controls { align-items: stretch; }
+  .conversation-controls button, .conversation-controls span { flex: 1 1 100%; }
+  .options { gap: 10px 14px; }
+  .options .link { min-height: 44px; padding: 8px 4px; }
+  .ai-settings { padding: 14px; }
+  .ai-settings input:not([type=checkbox]), .ai-settings textarea, .ai-settings select { font-size: 16px; }
+}

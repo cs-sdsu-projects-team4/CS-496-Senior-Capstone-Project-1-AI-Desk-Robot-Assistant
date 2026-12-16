@@ -9,3 +9,5 @@ training-data/private/
 vosk-model*/
 *.sqlite3
 *.sqlite3-*
+.private/
+ollama-models/

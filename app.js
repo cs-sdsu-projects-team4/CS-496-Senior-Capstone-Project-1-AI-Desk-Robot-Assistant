@@ -65,11 +65,11 @@
   let spokenAudio = null, spokenUrl = null, speechStartedAt = 0;
   function stopAudio() { if (spokenAudio) { spokenAudio.pause(); spokenAudio = null; } if (spokenUrl) { URL.revokeObjectURL(spokenUrl); spokenUrl = null; } if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }
   function speak(text) {
-    if (!$('voice').checked) { allowFollowUp(); resumeListening(); scheduleConversation(); return; }
+    if (!$('voice').checked) { extendFollowUp(); allowFollowUp(); resumeListening(); scheduleConversation(); return; }
     if (wakeEnabled && recognitionActive && recognition) recognition.stop();
     const version = ++speechVersion; stopAudio(); isSpeaking = true;
     const spokenText = text.replace(/\\([*_])/g, '$1').replace(/[*_`#]/g, '').slice(0, 2000);
-    const finish = () => { if (version === speechVersion) { stopAudio(); isSpeaking = false; allowFollowUp(); resumeListening(); scheduleConversation(); } };
+    const finish = () => { if (version === speechVersion) { stopAudio(); isSpeaking = false; extendFollowUp(); allowFollowUp(); resumeListening(); scheduleConversation(); } };
     if ($('voice-select').value.startsWith('__local')) {
       const selectedVoice = {'__local__':'lessac', '__local_amy__':'amy', '__local_alan__':'alan'}[$('voice-select').value] || 'lessac';
       fetch('/api/speak', {method:'POST', headers:{'Content-Type':'application/json','X-Assistant-Token':localToken}, body:JSON.stringify({text:spokenText, voice:selectedVoice})})
@@ -140,6 +140,10 @@
   function isSleepCommand(text) {
     const clean = text.toLowerCase().replace(/[,.!?]+/g, ' ').replace(/\s+/g, ' ').trim();
     return /^(?:(?:okay|ok|hey|talo|please)\s+)*(?:(?:can|could|would|will)\s+you\s+|you\s+(?:(?:can|may)\s+)?)?(?:go (?:back )?to sleep|sleep|put yourself to sleep|hang up|end (?:the |this )?(?:call|conversation)|stop (?:the |this )?conversation)(?:\s+(?:now|please|for now))*$/.test(clean);
+  }
+  function isConversationDone(text) {
+    const clean = text.toLowerCase().replace(/[,.!?]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return /^(?:(?:okay|ok|well|thanks|thank you|talo)\s+)*(?:bye|goodbye|bye bye|i(?:'m| am) done(?: with you)?|that(?:'s| is) all|i(?:'m| am) finished)(?:\s+(?:talo|now|thanks|thank you))?$/.test(clean);
   }
   function enterSleep() {
     asleep = true; wakeAwaiting = 0; followUpAfterSpeech = false; pendingReminder = null; conversationVersion++;
@@ -322,7 +326,9 @@
     } catch (error) { stream?.getTracks().forEach(track => track.stop()); $('mic').disabled = false; $('status').textContent = 'Ready'; message(error.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in your browser settings.' : 'Could not start the microphone. Check the selected microphone and try again.'); }
     finally { microphoneStarting = false; }
   });
-  let conversationMode = false, conversationGeneration = 0, conversationRecorder = null, conversationStream = null, conversationContext = null, conversationTimer = null, conversationProcessing = false, waitingForRequest = false, wakeExpiresAt = 0;
+  let conversationMode = false, conversationGeneration = 0, conversationRecorder = null, conversationStream = null, conversationContext = null, conversationTimer = null, conversationProcessing = false, waitingForRequest = false, wakeExpiresAt = 0, followUpUntil = 0, ambientThreshold = null;
+  function extendFollowUp() { if (conversationMode && followUpUntil) followUpUntil = Date.now() + 30000; }
+  function endFollowUp() { followUpUntil = 0; waitingForRequest = false; wakeExpiresAt = 0; document.querySelector('.face').classList.remove('awake'); $('conversation-status').textContent = 'Conversation ended. Waiting for “Talo” — microphone is on.'; }
   function wakeRequest(text) {
     const match = text.trim().match(/^(?:(?:hey|hi|okay|ok)\s+)?(?:talo|tallow|tallo|tolo|tello|tullo|tullow|talu|tala|tello|telly|taylor|tall\s+oh|tell\s+oh|hello)(?=$|[\s,.!?])[,\s.!?]*(.*)$/i);
     if (match) return match[1].trim();
@@ -331,8 +337,8 @@
     return null;
   }
   function stopConversation() {
-    conversationMode = false; conversationGeneration++; clearTimeout(conversationTimer);
-    waitingForRequest = false; wakeExpiresAt = 0; document.querySelector('.face').classList.remove('awake');
+    conversationMode = false; conversationGeneration++; ambientThreshold = null; clearTimeout(conversationTimer);
+    waitingForRequest = false; wakeExpiresAt = 0; followUpUntil = 0; document.querySelector('.face').classList.remove('awake');
     speechVersion++; stopAudio(); isSpeaking = false; conversationVersion++; if (activeAIAbort) activeAIAbort.abort();
     if (conversationRecorder?.state === 'recording') conversationRecorder.stop();
     conversationStream?.getTracks().forEach(track => track.stop()); conversationStream = null;
@@ -357,7 +363,7 @@
       const analyser = context.createAnalyser(); analyser.fftSize = 2048;
       context.createMediaStreamSource(stream).connect(analyser);
       const samples = new Float32Array(analyser.fftSize), chunks = [];
-      let heard = false, lastSound = 0, speechAboveSince = 0; const started = Date.now();
+      let heard = false, lastSound = 0, speechAboveSince = 0, beganDuringFollowUp = false, ambientSum = 0, ambientSamples = 0; const started = Date.now();
       const current = new MediaRecorder(stream); conversationRecorder = current;
       current.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
       current.onstop = async () => {
@@ -375,28 +381,36 @@
           if (!conversationMode || generation !== conversationGeneration) return;
           let text = (data.text || '').trim(); conversationProcessing = false;
           $('last-heard').textContent = text ? `Last heard: “${text}”` : 'No speech recognized.';
+          if (text && isConversationDone(text) && followUpUntil) { endFollowUp(); message('Okay, I’ll wait until you call me again.', 'assistant', true); return; }
           if (text && $('name-required').checked && !isSleepCommand(text)) {
             const request = wakeRequest(text);
-            if (request !== null) { document.querySelector('.face').classList.add('awake'); waitingForRequest = !request; wakeExpiresAt = waitingForRequest ? Date.now() + 15000 : 0; text = request; if (waitingForRequest) { $('conversation-status').textContent = 'Talo heard its name. Listening for your request.'; message('Yes?', 'assistant', true); scheduleConversation(); return; } }
-            else if (waitingForRequest) waitingForRequest = false;
+            if (request !== null) { document.querySelector('.face').classList.add('awake'); followUpUntil = Date.now() + 30000; waitingForRequest = !request; wakeExpiresAt = waitingForRequest ? followUpUntil : 0; text = request; if (waitingForRequest) { $('conversation-status').textContent = 'Talo heard its name. Listening for your request.'; message('Yes?', 'assistant', true); scheduleConversation(); return; } }
+            else if (Date.now() < followUpUntil || (followUpUntil && beganDuringFollowUp)) { waitingForRequest = false; followUpUntil = Date.now() + 30000; }
             else { $('conversation-status').textContent = 'Waiting for “Talo”.'; scheduleConversation(); return; }
           }
-          if (text) { document.querySelector('.face').classList.remove('awake'); $('conversation-status').textContent = 'Talo is responding; microphone paused.'; if (isSleepCommand(text)) stopConversation(); handle(text); }
+          if (text) { $('conversation-status').textContent = 'Talo is responding; microphone paused.'; if (isSleepCommand(text)) stopConversation(); handle(text); }
           else { $('conversation-status').textContent = 'No speech recognized; listening again.'; scheduleConversation(); }
         } catch (error) { if (conversationMode && generation === conversationGeneration) { stopConversation(); message(error.message || 'Could not transcribe audio.'); } }
         finally { conversationProcessing = false; scheduleConversation(); }
       };
       current.onerror = () => { if (conversationMode) { stopConversation(); message('Microphone recording stopped. Please try again.'); } };
-      current.start(); $('conversation-status').textContent = isSpeaking ? 'Talo is speaking; microphone is listening for an interruption.' : waitingForRequest ? 'Talo heard its name. Listening for your request.' : $('name-required').checked ? 'Waiting for “Talo” — microphone is on.' : 'Listening locally — microphone is on.';
+      current.start(); $('conversation-status').textContent = ambientThreshold === null ? 'Checking background noise for 2 seconds; please wait…' : isSpeaking ? 'Talo is speaking; microphone is listening for an interruption.' : followUpUntil ? 'Listening for your reply — microphone is on.' : $('name-required').checked ? 'Waiting for “Talo” — microphone is on.' : 'Listening locally — microphone is on.';
       const monitor = setInterval(() => {
         if (!conversationMode || generation !== conversationGeneration || current.state !== 'recording') { clearInterval(monitor); return; }
         analyser.getFloatTimeDomainData(samples); let sum = 0; for (const sample of samples) sum += sample * sample;
         const now = Date.now(), level = Math.sqrt(sum / samples.length);
-        if (waitingForRequest && now > wakeExpiresAt) { waitingForRequest = false; wakeExpiresAt = 0; document.querySelector('.face').classList.remove('awake'); $('conversation-status').textContent = 'Waiting for “Talo” — microphone is on.'; }
+        if (ambientThreshold === null) {
+          ambientSum += level; ambientSamples++;
+          if (now - started < 2000) return;
+          ambientThreshold = Math.max(0.008, Math.min(0.035, ambientSum / ambientSamples * 2.5));
+          $('conversation-status').textContent = $('name-required').checked ? 'Waiting for “Talo” — microphone is on.' : 'Listening locally — microphone is on.';
+          return;
+        }
+        if (followUpUntil && !isSpeaking && !aiBusy && now > followUpUntil && !(heard && beganDuringFollowUp)) endFollowUp();
         if (isSpeaking) {
           if (now - speechStartedAt > 800 && level > 0.035) { if (!speechAboveSince) speechAboveSince = now; if (now - speechAboveSince >= 450) { speechVersion++; stopAudio(); isSpeaking = false; heard = true; lastSound = now; $('conversation-status').textContent = 'Interrupted — listening locally.'; } }
           else speechAboveSince = 0;
-        } else if (level > 0.008) { heard = true; lastSound = now; }
+        } else if (level > ambientThreshold) { if (!heard) beganDuringFollowUp = !!followUpUntil && now <= followUpUntil; heard = true; lastSound = now; }
         if ((heard && now - lastSound > 1400) || now - started > 25000) current.stop();
       }, 100);
     } catch (error) {
