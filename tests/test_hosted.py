@@ -104,6 +104,21 @@ class HostedTests(unittest.TestCase):
                 self.assertEqual(result.status_code,status)
             speech.assert_not_called()
 
+    def test_bootstrap_verifies_once_and_keeps_data_scoped(self):
+        def remote_response(method, url, **kwargs):
+            if url.endswith('/auth/v1/user'): return self.response({'id':USER_A})
+            self.assertIn('user_id=eq.'+USER_A,url)
+            self.assertEqual(kwargs['headers']['Authorization'],'Bearer user-a-token')
+            if 'talo_profiles' in url: return self.response([{'display_name':'Davit'}])
+            return self.response([{'question':'Hi','answer':'Hello'}])
+        with patch('hosted_app.requests.request',side_effect=remote_response) as remote:
+            result=self.client.get('/api/bootstrap')
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json['profile']['display_name'],'Davit')
+            self.assertEqual(result.json['history']['exchanges'][0]['question'],'Hi')
+            self.assertEqual(remote.call_count,3)
+            self.assertEqual(sum(call.args[1].endswith('/auth/v1/user') for call in remote.call_args_list),1)
+
     def test_missing_consent_prevents_provider_call(self):
         with patch('hosted_app.requests.request',return_value=self.response({'id':USER_A})),patch('hosted_app.providers.bounded_cloud_reply') as ai:
             result=self.client.post('/api/chat',json={'message':'Hi'},headers={'Origin':ORIGIN})

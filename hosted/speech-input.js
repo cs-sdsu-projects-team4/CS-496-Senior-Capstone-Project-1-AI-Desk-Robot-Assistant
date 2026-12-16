@@ -26,14 +26,16 @@
       if (!this.running) return;
       const mime = ['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t));
       if (!mime) { this.fail('service-not-allowed'); return; }
+      this.owner.onphasechange?.({phase:"listening"});
       const recorder = this.recorder = new MediaRecorder(this.stream, {mimeType:mime});
-      const chunks = []; let voiced = false, lastVoice = 0, started = Date.now();
+      const chunks = []; let voiced = false, lastVoice = 0, started = Date.now(), noise = 0.001;
       const samples = new Float32Array(this.analyser.fftSize);
       recorder.ondataavailable = e => { if(e.data.size) chunks.push(e.data); };
       recorder.onstop = async () => {
         clearInterval(this.poll);
         if (!this.running) return;
-        if (!voiced) { this.record(); return; }
+        if (!voiced) { if(this.ending) this.abort(); else this.record(); return; }
+        this.owner.onphasechange?.({phase:"transcribing"});
         const blob = new Blob(chunks, {type:mime});
         this.controller = new AbortController();
         try {
@@ -46,7 +48,7 @@
             this.owner.onresult?.({results:[result],resultIndex:0});
           }
           if (!this.running) return;
-          if (this.owner.continuous) this.record(); else this.stop();
+          if (this.owner.continuous && !this.ending) this.record(); else this.abort();
         } catch (error) { if (this.running) this.fail('network'); }
       };
       recorder.onerror = () => this.fail('audio-capture');
@@ -55,15 +57,23 @@
         this.analyser.getFloatTimeDomainData(samples);
         const rms = Math.sqrt(samples.reduce((sum,v) => sum + v*v,0)/samples.length);
         const now = Date.now();
-        if (rms > 0.018) { voiced = true; lastVoice = now; }
+        const threshold = Math.max(0.0035, noise * 2.8);
+        if (rms > threshold) { if(!voiced) this.owner.onspeechstart?.({}); voiced = true; lastVoice = now; }
+        else if (!voiced) noise = 0.9 * noise + 0.1 * rms;
         if ((voiced && now-lastVoice > 850) || now-started > 10000) {
           clearInterval(this.poll);
           if (recorder.state === 'recording') recorder.stop();
         }
       },100);
     }
-    fail(error,message) { if (!this.running) return; this.owner.onerror?.({error,message}); this.stop(); }
+    fail(error,message) { if (!this.running) return; this.owner.onerror?.({error,message}); this.abort(); }
     stop() {
+      if (!this.running) return;
+      this.ending = true;
+      if (this.recorder?.state === 'recording') this.recorder.stop();
+      this.stream?.getTracks().forEach(t => t.stop());
+    }
+    abort() {
       if (!this.running) return;
       this.running = false;
       clearInterval(this.poll); this.controller?.abort();
@@ -72,7 +82,6 @@
       void this.context?.close();
       this.owner.onend?.({});
     }
-    abort() { this.stop(); }
   }
   class Recognition {
     constructor() { this.lang='en-US'; this.continuous=false; this.interimResults=true; this.running=false; }
@@ -88,7 +97,7 @@
       if (!Native) { if (cloudAvailable && navigator.mediaDevices && window.MediaRecorder) fallback(); else {this.onerror?.({error:'service-not-allowed'});this.running=false;this.onend?.({});} return; }
       const native = this.inner = new Native();
       native.lang=this.lang; native.continuous=this.continuous; native.interimResults=this.interimResults;
-      for (const event of ['start','result']) native['on'+event] = e => { if(this.running && this.inner===native) this['on'+event]?.(e); };
+      for (const event of ['start','result','speechstart']) native['on'+event] = e => { if(this.running && this.inner===native) this['on'+event]?.(e); };
       native.onend = e => {if(this.running && this.inner===native){this.running=false;this.onend?.(e);}};
       native.onerror = e => {
         if (!this.running || this.inner!==native) return;

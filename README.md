@@ -109,3 +109,12 @@ Mobile chat uses the page scroll rather than a nested message scroller. Each new
 Microphone service can be automatic (device/browser first) or Gemini cloud transcription. If browser recognition reports its service unavailable, automatic mode can use the authenticated `/api/transcribe` endpoint. Short recordings are processed in memory and sent to Gemini; this endpoint does not archive audio. Transcribed requests use the selected chat provider and existing account memory. Cloud input needs internet and Gemini quota, and pauses during transcription; it is not full-duplex streaming. Recognition quality and speaker interruption should be tested in the demo room.
 
 Android companion 0.2.1 also fixes settings width and applies the touch layout correction to the hosted page. `tests/browser-regression.cjs` simulates browser recognition failure, cloud fallback, wake activation, chat submission, microphone stop, explicit login and mobile layout in an isolated headless browser. It does not record the room microphone.
+
+
+### Hosted and local demo boundaries
+
+The public website and mobile companion use the hosted cloud-only API: OpenRouter, Gemini, or automatic cloud fallback. They do not load or execute Ollama/local models on Render. A separate `server.py` demo binds only to `127.0.0.1:8765` and can use local models and locally installed speech assets. From the repository, launch it with `../.private/talo-venv/bin/python server.py`; it prints and opens its token-bearing localhost link. Do not publish that token or expose this prototype as a public server.
+
+Hosted settings now open in a dedicated dialog, including microphone service, provider, voice, volume, memory and display preferences. Account startup uses `/api/bootstrap` to verify the session once and fetch history/profile concurrently, instead of three sequential authenticated requests. Responses include a `Server-Timing` app duration for performance diagnosis. This reduces application overhead but cannot remove a hosting cold start, provider queueing or cloud transcription latency.
+
+Cloud dictation distinguishes recording from transcription. Stopping recording finishes transcription; canceling during transcription aborts it. Recognized text stays in the composer until Send. Conversation mode submits recognized, activated requests automatically. Quiet-voice detection uses an adaptive threshold, and the UI reports transcription separately from AI processing.

@@ -10,6 +10,7 @@
   let SpeechRecognition =
     window.TaloRecognition || window.SpeechRecognition || window.webkitSpeechRecognition;
   const translations = {
+    done: "დასრულება",
     speechService: "მიკროფონის სერვისი",
     speechAuto: "ავტომატური · მოწყობილობა/ბრაუზერი, შემდეგ Gemini",
     speechCloud: "Gemini-ს ღრუბლოვანი მიკროფონი",
@@ -182,6 +183,8 @@
     window.taloCloudSpeech?.(false);
     window.dispatchEvent(new Event("talo:logout"));
     stopSpeech();
+    $("settings-dialog").close();
+    $("account-settings").hidden = true;
     $("workspace").hidden = true;
     $("login").hidden = false;
     transientHistory = [];
@@ -221,9 +224,8 @@
   }
   async function loadAccount() {
     const generation = version;
-    const me = await api("/api/me");
-    const history = await api("/api/history");
-    const profile = await api("/api/profile");
+    const bootstrap = await api("/api/bootstrap");
+    const { me, history, profile } = bootstrap;
     if (generation !== version) return;
     user = me;
     window.taloCloudSpeech?.(me.cloudSpeech === true);
@@ -232,6 +234,7 @@
     $("preferred-name").value = profile.display_name || "";
     $("login").hidden = true;
     $("workspace").hidden = false;
+    $("account-settings").hidden = false;
     $("connection").textContent = t("signedIn");
     $("messages").replaceChildren();
     for (const row of history.exchanges) {
@@ -366,7 +369,8 @@
   $("dictate").onclick = () => {
     window.dispatchEvent(new Event("talo:stop-conversation"));
     if (recognition) {
-      recognition.stop();
+      if (recognition.transcribing) { stopRecognition(); $("dictation-status").textContent = ""; }
+      else recognition.stop();
       return;
     }
     if (!SpeechRecognition || !user || busy) return;
@@ -375,6 +379,7 @@
     recognition = active;
     const generation = version,
       prefix = $("message").value.trim();
+    let producedText = false;
     active.lang = $("language").value === "ka" ? "ka-GE" : "en-US";
     active.continuous = false;
     active.interimResults = true;
@@ -390,11 +395,14 @@
         event.results,
         (result) => result[0].transcript,
       ).join(" ");
+      producedText = Boolean(words.trim());
+      $("dictation-status").textContent = $("language").value === "ka" ? "ტექსტი ამოცნობილია · შეამოწმე და დააჭირე გაგზავნას." : "Text recognized · review it, then press Send.";
       $("message").value = [prefix, words]
         .filter(Boolean)
         .join(" ")
         .slice(0, 4000);
     };
+    active.onphasechange = (event) => { if (generation === version && recognition === active) { active.transcribing = event.phase === "transcribing"; $("dictate").textContent = active.transcribing ? ($("language").value === "ka" ? "ამოცნობის გაუქმება" : "Cancel transcription") : t("stopDictation"); $("dictation-status").textContent = event.phase === "transcribing" ? ($("language").value === "ka" ? "შენი ნათქვამი ტექსტად გარდაიქმნება…" : "Converting your speech to text…") : t("dictationListening"); } };
     active.onsourcechange = () => { $("dictation-status").textContent = $("language").value === "ka" ? "ღრუბლოვანი მიკროფონი · აუდიოს Gemini ამუშავებს" : "Cloud microphone · Gemini transcribes audio"; };
     active.onerror = (event) => {
       if (generation !== version || recognition !== active) return;
@@ -412,8 +420,8 @@
       if (recognition === active) {
         recognition = null;
         $("dictate").textContent = t("dictate");
-        if ($("dictation-status").textContent === t("dictationListening"))
-          $("dictation-status").textContent = "";
+        if (!producedText && [t("dictationListening"), "Converting your speech to text…", "შენი ნათქვამი ტექსტად გარდაიქმნება…"].includes($("dictation-status").textContent))
+          $("dictation-status").textContent = t("dictationEmpty");
       }
     };
     try {
@@ -509,6 +517,8 @@
         );
       }),
   );
+  $("open-settings").onclick = () => $("settings-dialog").showModal();
+  $("close-settings").onclick = () => $("settings-dialog").close();
   // Login is always explicit. Never promote an old cookie while the user types.
   loggedOut();
 })();

@@ -21,6 +21,10 @@
           <p class="eyebrow">TALO</p>
           <h1 data-i18n="title">Your desk companion</h1>
         </div>
+        <button id="open-settings" class="secondary" type="button" data-i18n="settings">Settings</button>
+      </header>
+      <dialog id="settings-dialog" aria-labelledby="settings-title">
+        <div class="chat-heading"><h2 id="settings-title" data-i18n="settings">Settings</h2><button id="close-settings" type="button" class="secondary" data-i18n="done">Done</button></div>
         <div class="preferences">
           <label
             ><span class="sr-only">Language</span
@@ -37,50 +41,7 @@
             </select></label
           >
         </div>
-      </header>
-      <section id="login" class="panel">
-        <p class="eyebrow" data-i18n="welcome">WELCOME BACK</p>
-        <h2 data-i18n="signin">Sign in to Talo</h2>
-        <p data-i18n="loginHint">
-          Use your invited project account. Your conversations belong to your
-          account.
-        </p>
-        <form id="login-form" autocomplete="off">
-          <label for="email" data-i18n="email">Email</label
-          ><input
-            id="email"
-            type="email"
-            autocomplete="off"
-            maxlength="254"
-            required
-          /><label for="password" data-i18n="password">Password</label
-          ><input
-            id="password"
-            type="password"
-            autocomplete="off"
-            maxlength="1024"
-            required
-          /><button id="login-button" type="submit" data-i18n="signin">
-            Sign in to Talo
-          </button>
-        </form>
-        <p id="login-status" role="status"></p>
-        <p class="hint" data-i18n="invite">
-          Need access or a password reset? Contact your project administrator.
-        </p>
-      </section>
-      <section id="workspace" class="panel" hidden>
-        <div class="chat-heading">
-          <div>
-            <h2 data-i18n="chat">Talk to Talo</h2>
-            <span id="connection" class="hint" role="status"></span>
-          </div>
-          <button id="logout" class="secondary" data-i18n="logout">
-            Sign out
-          </button>
-        </div>
-        <details>
-          <summary data-i18n="settings">Settings and privacy</summary>
+<div id="account-settings" hidden>
           <div class="settings">
             <label for="preferred-name" data-i18n="preferredName"
               >Name Talo should remember</label
@@ -140,13 +101,59 @@
               expires.
             </p>
           </div>
-        </details>
         <label for="speech-service" data-i18n="speechService">Microphone service</label>
         <select id="speech-service">
           <option value="auto" data-i18n="speechAuto">Automatic · device/browser, then Gemini</option>
           <option value="cloud" data-i18n="speechCloud">Gemini cloud microphone</option>
         </select>
         <p class="hint" data-i18n="cloudSpeechNotice">If the device service fails or you choose cloud microphone, short audio recordings go to Gemini for transcription. Talo does not save recordings. Cloud speech pauses briefly to transcribe each utterance.</p>
+<p class="hint" data-i18n="memoryLocation">Talo saves your chats in its own database, independently of Gemini or OpenRouter. Switching providers keeps the same saved memory. Recent context is sent to the provider you choose.</p>
+<p class="hint" data-i18n="dictationHint">
+          Speech uses your device/browser service first. If unavailable, short audio recordings are sent to Gemini for transcription and are not saved by Talo. Review dictation before Send.
+        </p>
+</div>
+      </dialog>
+      <section id="login" class="panel">
+        <p class="eyebrow" data-i18n="welcome">WELCOME BACK</p>
+        <h2 data-i18n="signin">Sign in to Talo</h2>
+        <p data-i18n="loginHint">
+          Use your invited project account. Your conversations belong to your
+          account.
+        </p>
+        <form id="login-form" autocomplete="off">
+          <label for="email" data-i18n="email">Email</label
+          ><input
+            id="email"
+            type="email"
+            autocomplete="off"
+            maxlength="254"
+            required
+          /><label for="password" data-i18n="password">Password</label
+          ><input
+            id="password"
+            type="password"
+            autocomplete="off"
+            maxlength="1024"
+            required
+          /><button id="login-button" type="submit" data-i18n="signin">
+            Sign in to Talo
+          </button>
+        </form>
+        <p id="login-status" role="status"></p>
+        <p class="hint" data-i18n="invite">
+          Need access or a password reset? Contact your project administrator.
+        </p>
+      </section>
+      <section id="workspace" class="panel" hidden>
+        <div class="chat-heading">
+          <div>
+            <h2 data-i18n="chat">Talk to Talo</h2>
+            <span id="connection" class="hint" role="status"></span>
+          </div>
+          <button id="logout" class="secondary" data-i18n="logout">
+            Sign out
+          </button>
+        </div>
         <section
           id="conversation-panel"
           data-state="off"
@@ -163,7 +170,7 @@
             only while this page is visible.
           </p>
         </section>
-        <p class="hint" data-i18n="memoryLocation">Talo saves your chats in its own database, independently of Gemini or OpenRouter. Switching providers keeps the same saved memory. Recent context is sent to the provider you choose.</p>
+
         <div id="messages" role="log" aria-live="polite"></div>
         <p id="chat-status" role="status"></p>
         <form id="chat-form">
@@ -182,9 +189,7 @@
             Speak message</button
           ><span id="dictation-status" role="status"></span>
         </div>
-        <p class="hint" data-i18n="dictationHint">
-          Speech uses your device/browser service first. If unavailable, short audio recordings are sent to Gemini for transcription and are not saved by Talo. Review dictation before Send.
-        </p>
+
         <section class="device">
           <span class="indicator" aria-hidden="true"></span
           ><span data-i18n="noRobot">No physical robot connected</span

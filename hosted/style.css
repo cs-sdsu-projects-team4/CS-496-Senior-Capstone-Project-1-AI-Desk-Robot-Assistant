@@ -357,3 +357,13 @@ button:disabled {
   #messages { height: auto; min-height: 180px; max-height: none; overflow: visible; }
   textarea { resize: none; }
 }
+
+#settings-dialog { width: min(620px, calc(100% - 24px)); max-height: 90dvh; overflow-y: auto; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 20px; }
+#settings-dialog::backdrop { background: #0009; }
+#settings-dialog .preferences { margin: 18px 0; max-width: none; justify-content: flex-start; }
+#settings-dialog .settings { margin-top: 16px; }
+#settings-dialog #speech-service { width: 100%; }
+
+#settings-dialog .chat-heading h2 { min-width: 0; overflow-wrap: anywhere; }
+#settings-dialog .chat-heading button { flex-shrink: 0; }
+#open-settings { max-width: 50%; overflow-wrap: anywhere; }

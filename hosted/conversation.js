@@ -17,6 +17,7 @@
       start: "Start conversation",
       stop: "Stop conversation",
       starting: "Starting microphone…",
+      transcribing: "Converting your speech to text…",
       waiting: "Waiting for “Talo” · microphone on",
       active: "Listening · say your next message",
       thinking: "Thinking · you can say “hang up” to stop",
@@ -40,6 +41,7 @@
       start: "საუბრის დაწყება",
       stop: "საუბრის შეწყვეტა",
       starting: "მიკროფონი ირთვება…",
+      transcribing: "შენი ნათქვამი ტექსტად გარდაიქმნება…",
       waiting: "ველოდები „ტალოს“ · მიკროფონი ჩართულია",
       active: "გისმენ · თქვი შემდეგი შეტყობინება",
       thinking: "ვფიქრობ · შესაწყვეტად თქვი „გათიშე“",
@@ -188,6 +190,8 @@
     let finalText = "",
       finalAt = 0;
     current.onsourcechange = () => { $("last-heard").textContent = document.documentElement.lang === "ka" ? "ღრუბლოვანი მიკროფონი · აუდიოს Gemini ამუშავებს" : "Cloud microphone · Gemini transcribes audio; pause after speaking"; };
+    current.onspeechstart = () => { if (epoch === generation && state.enabled && !speechBegan) { beganActive = state.active(); speechBegan = Date.now(); } };
+    current.onphasechange = (event) => { if (epoch === generation && state.enabled) status(event.phase === "transcribing" ? "transcribing" : state.active() ? "active" : "waiting"); };
     current.onstart = () => {
       if (epoch === generation)
         status(speaking ? "speaking" : state.active() ? "active" : "waiting");
@@ -255,7 +259,7 @@
     }
     if (!window.taloVoice?.ready()) {
       status("setup");
-      document.querySelector("details").open = true;
+      $("settings-dialog").showModal();
       $("consent").focus();
       return;
     }

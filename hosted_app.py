@@ -6,6 +6,7 @@ import re
 import time
 import threading
 from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
@@ -89,11 +90,13 @@ def create_app(config=None):
 
     @app.before_request
     def same_origin():
+        g.request_started = time.monotonic()
         if request.method == 'POST' and request.headers.get('Origin') != app.config['PUBLIC_ORIGIN']:
             return jsonify(error='This request is not authorized.'), 403
 
     @app.after_request
     def security_headers(response):
+        response.headers['Server-Timing'] = 'app;dur=' + str(round((time.monotonic() - getattr(g, 'request_started', time.monotonic())) * 1000, 1))
         response.headers['Cache-Control'] = 'no-store'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['X-Frame-Options'] = 'DENY'
@@ -189,8 +192,10 @@ def create_app(config=None):
     def me():
         return jsonify(id=g.user_id, providers={'openrouter': bool(app.config['OPENROUTER_API_KEY']), 'gemini': bool(app.config['GEMINI_API_KEY'])}, cloudSpeech=bool(app.config['GEMINI_API_KEY']))
 
-    def history():
-        response = supabase('/rest/v1/talo_exchanges?select=question,answer,provider,created_at&user_id=eq.' + g.user_id + '&order=created_at.desc,id.desc&limit=20', token=g.token)
+    def history(user_id=None, token=None):
+        user_id = g.user_id if user_id is None else user_id
+        token = g.token if token is None else token
+        response = supabase('/rest/v1/talo_exchanges?select=question,answer,provider,created_at&user_id=eq.' + user_id + '&order=created_at.desc,id.desc&limit=20', token=token)
         response.raise_for_status()
         rows = response.json()
         if not isinstance(rows, list):
@@ -211,8 +216,10 @@ def create_app(config=None):
             raise ValueError()
         return '\n'.join('Past user: '+row['question'][:500]+'\nPast Talo: '+row['answer'][:1000] for row in reversed(rows))
 
-    def profile():
-        response = supabase('/rest/v1/talo_profiles?select=display_name&user_id=eq.' + g.user_id + '&limit=1', token=g.token)
+    def profile(user_id=None, token=None):
+        user_id = g.user_id if user_id is None else user_id
+        token = g.token if token is None else token
+        response = supabase('/rest/v1/talo_profiles?select=display_name&user_id=eq.' + user_id + '&limit=1', token=token)
         response.raise_for_status()
         rows = response.json()
         if not isinstance(rows, list):
@@ -223,6 +230,18 @@ def create_app(config=None):
         response = supabase('/rest/v1/talo_profiles?on_conflict=user_id', 'POST', token=g.token,
                             body={'user_id': g.user_id, 'display_name': name}, prefer='resolution=merge-duplicates')
         response.raise_for_status()
+
+    @app.get('/api/bootstrap')
+    @account
+    def bootstrap():
+        # Verify once, then fetch independent account data concurrently.
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                rows = pool.submit(history, g.user_id, g.token)
+                name = pool.submit(profile, g.user_id, g.token)
+                return jsonify(me={'id':g.user_id, 'providers':{'openrouter':bool(app.config['OPENROUTER_API_KEY']), 'gemini':bool(app.config['GEMINI_API_KEY'])}, 'cloudSpeech':bool(app.config['GEMINI_API_KEY'])}, history={'exchanges':rows.result()}, profile={'display_name':name.result()})
+        except (requests.RequestException, ValueError):
+            return jsonify(error='Account data is unavailable. Please try again.'), 503
 
     @app.get('/api/profile')
     @account
