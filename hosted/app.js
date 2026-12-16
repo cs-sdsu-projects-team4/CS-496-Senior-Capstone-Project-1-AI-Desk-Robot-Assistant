@@ -4,12 +4,20 @@
   let user = null,
     busy = false,
     version = 0;
-  let transientHistory = [];
+  let transientHistory = [], currentConversation = null, savedConversations = [], lastReply = "", messageOffset = 0;
   let recognition = null,
     activeRequest = null;
   let SpeechRecognition =
     window.TaloRecognition || window.SpeechRecognition || window.webkitSpeechRecognition;
   const translations = {
+    providerHelp: "პასუხის სერვისი ირჩევს AI-ს, რომელიც ტექსტურ პასუხს წერს. მეტყველების ამოცნობა და გახმოვანება ცალკე მუშაობს; Gemini-ს შეუძლია ბრაუზერის აუდიოს ტექსტად გარდაქმნა ან გახმოვანება, თუ მოწყობილობაზე ხმები არ არის.",
+    olderChats: "მეტი საუბრის ჩატვირთვა",
+    olderMessages: "ძველი შეტყობინებების ჩატვირთვა",
+    testVoice: "ხმის შემოწმება",
+    readReply: "პასუხის გახმოვანება",
+    newChat: "ახალი საუბარი",
+    savedChats: "შენახული საუბრები",
+    noSavedChats: "შენახული საუბრები ჯერ არ არის.",
     done: "დასრულება",
     speechService: "მიკროფონის სერვისი",
     speechAuto: "ავტომატური · მოწყობილობა/ბრაუზერი, შემდეგ Gemini",
@@ -53,7 +61,8 @@
     consent: "ტალოს მეხსიერება · საუბრების ჩემს ანგარიშზე შენახვა",
     memoryLocation:
       "ტალო საუბრებს საკუთარ მონაცემთა ბაზაში ინახავს, Gemini-სა და OpenRouter-ისგან დამოუკიდებლად. სერვისის შეცვლისას შენახული მეხსიერება რჩება. ბოლო კონტექსტი არჩეულ სერვისს ეგზავნება.",
-    speak: "პასუხების გახმოვანება ბრაუზერის ხმებით",
+    speak: "პასუხების გახმოვანება",
+    voiceInterrupt: "ხმით შეწყვეტის დაშვება · საცდელი ფუნქცია; ექოს ასაცილებლად გამოიყენე ყურსასმენი",
     voice: "ხმა",
     volume: "ხმის სიმაღლე",
     stop: "გახმოვანების შეწყვეტა",
@@ -90,6 +99,9 @@
   };
   const original = new WeakMap();
   const english = {
+    olderChats: "Load more chats",
+    olderMessages: "Load earlier messages",
+    noSavedChats: "No saved chats yet.",
     preferredName: "Name Talo should remember",
     saveName: "Save preferred name",
     savedName: "Preferred name saved.",
@@ -165,7 +177,7 @@
   applyTheme();
   translate();
   function stopSpeech() {
-    if ("speechSynthesis" in window) speechSynthesis.cancel();
+    window.TaloPlayback?.stop();
   }
   function stopRecognition() {
     if (recognition) {
@@ -181,6 +193,9 @@
     busy = false;
     user = null;
     window.taloCloudSpeech?.(false);
+    window.TaloPlayback?.configure(false);
+    currentConversation = null; savedConversations = []; lastReply = "";
+    $("read-reply").disabled=true;
     window.dispatchEvent(new Event("talo:logout"));
     stopSpeech();
     $("settings-dialog").close();
@@ -229,6 +244,11 @@
     if (generation !== version) return;
     user = me;
     window.taloCloudSpeech?.(me.cloudSpeech === true);
+    window.TaloPlayback.configure(me.cloudSpeech === true);
+    currentConversation = null; savedConversations = bootstrap.conversations || []; lastReply = "";
+    renderChats(); voices();
+    $("older-messages").hidden=true;
+    $("chat-sidebar").open=matchMedia("(min-width:1100px)").matches;
     transientHistory = [];
     $("consent").checked = true;
     $("preferred-name").value = profile.display_name || "";
@@ -237,11 +257,8 @@
     $("account-settings").hidden = false;
     $("connection").textContent = t("signedIn");
     $("messages").replaceChildren();
-    for (const row of history.exchanges) {
-      message(row.question, "user");
-      message(row.answer, "assistant");
-    }
-    if (!history.exchanges.length) message(t("noHistory"), "assistant");
+    // Every explicit sign-in begins a genuinely empty view.
+    $("messages").replaceChildren();
     $("provider").querySelector("[value=openrouter]").disabled =
       !me.providers.openrouter;
     $("provider").querySelector("[value=gemini]").disabled =
@@ -295,6 +312,7 @@
         "/api/chat",
         {
           message: text,
+          conversationId: currentConversation,
           provider: $("provider").value,
           consent: true,
           saveHistory: $("consent").checked,
@@ -304,6 +322,13 @@
       );
       if (generation !== version) return;
       message(answer.reply, "assistant");
+      lastReply = answer.reply;
+      $("read-reply").disabled=false;
+      if (answer.archived && answer.conversationId && !currentConversation) {
+        currentConversation = answer.conversationId;
+        savedConversations.unshift({id:currentConversation,title:text.slice(0,80)});
+        renderChats();
+      }
       transientHistory.push(
         { role: "user", text: text.slice(0, 3500) },
         { role: "model", text: answer.reply.slice(0, 3500) },
@@ -317,23 +342,7 @@
       window.dispatchEvent(
         new CustomEvent("talo:reply", { detail: { reply: answer.reply } }),
       );
-      if (
-        $("speak").checked &&
-        "speechSynthesis" in window &&
-        !window.taloConversationActive
-      ) {
-        const speech = new SpeechSynthesisUtterance(answer.reply);
-        speech.volume = Number($("volume").value);
-        speech.voice =
-          speechSynthesis
-            .getVoices()
-            .find((v) => v.voiceURI === $("voice").value) || null;
-        speech.lang = $("language").value === "ka" ? "ka-GE" : "en-US";
-        speech.onerror = () => {
-          $("chat-status").textContent = t("unavailable");
-        };
-        speechSynthesis.speak(speech);
-      }
+      if ($("speak").checked && !window.taloConversationActive) void window.TaloPlayback.speak(answer.reply);
     } catch (error) {
       if (generation === version) {
         $("chat-status").textContent = error.message;
@@ -409,7 +418,7 @@
       $("dictation-status").textContent = t(
         event.error === "network"
           ? "dictationNetwork"
-          : ["not-allowed", "service-not-allowed", "audio-capture"].includes(
+          : ["not-allowed"].includes(
                 event.error,
               )
             ? "dictationDenied"
@@ -463,7 +472,16 @@
         !user || !Object.values(user.providers).some(Boolean);
     },
   });
+  function configureMicrophone() {
+    const native=Boolean(window.__taloNativeInstalled);
+    $("speech-service").querySelector('[value="cloud"]').disabled=native;
+    if(native){
+      $("speech-service").value="auto";
+      $("speech-service").querySelector('[value="auto"]').textContent=$("language").value==="ka"?"ტელეფონის მეტყველების სერვისი":"Phone speech service";
+    }
+  }
   window.addEventListener("talo:native-ready", () => {
+    configureMicrophone();
     SpeechRecognition =
       window.TaloRecognition || window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
@@ -479,31 +497,32 @@
   };
   $("volume").oninput = stopSpeech;
   function voices() {
-    if (!("speechSynthesis" in window)) {
-      $("speak").disabled = true;
-      return;
-    }
+    $("speak").disabled = false;
     const selected = $("voice").value;
     $("voice").replaceChildren();
     const fallback = document.createElement("option");
     fallback.value = "";
     fallback.textContent = "Browser default";
     $("voice").append(fallback);
-    for (const v of speechSynthesis.getVoices()) {
+    for (const v of (window.speechSynthesis?.getVoices() || [])) {
       const option = document.createElement("option");
       option.value = v.voiceURI;
       option.textContent = `${v.name} (${v.lang})`;
       $("voice").append(option);
     }
+    if (user?.cloudSpeech) for (const name of ["Kore", "Puck", "Charon"]) {
+      const option = document.createElement("option"); option.value = "cloud:" + name; option.textContent = name + " · Gemini voice"; $("voice").append(option);
+    }
     $("voice").value = selected;
   }
   voices();
+  configureMicrophone();
   if ("speechSynthesis" in window)
     speechSynthesis.addEventListener("voiceschanged", voices);
   $("simulator").onclick = () => {
     $("simulation").hidden = !$("simulation").hidden;
   };
-  document.querySelectorAll("[data-state]").forEach(
+  document.querySelectorAll(".sim-controls [data-state]").forEach(
     (button) =>
       (button.onclick = () => {
         $("sim-state").textContent =
@@ -517,6 +536,52 @@
         );
       }),
   );
+  function renderChats() {
+    $("chat-list").replaceChildren();
+    $("older-chats").hidden = savedConversations.length < 100;
+    for (const chat of savedConversations) {
+      const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent=chat.title;
+      button.setAttribute("aria-current",String(chat.id===currentConversation));
+      button.onclick=()=>openChat(chat.id);$("chat-list").append(button);
+    }
+    if(!savedConversations.length){const empty=document.createElement("p");empty.className="hint";empty.textContent=t("noSavedChats");$("chat-list").append(empty);}
+  }
+  function freshChat() {
+    window.dispatchEvent(new Event("talo:stop-conversation"));
+    window.taloVoice.cancel();stopRecognition();currentConversation=null;transientHistory=[];lastReply="";
+    $("older-messages").hidden=true;messageOffset=0;$("read-reply").disabled=true;
+    $("messages").replaceChildren();$("message").value="";$("chat-status").textContent="";renderChats();
+  }
+  async function openChat(id) {
+    freshChat();const generation=version;
+    try {
+      const data=await api("/api/conversations/"+encodeURIComponent(id));
+      if(generation!==version)return;
+      currentConversation=id;
+      for(const row of data.exchanges){message(row.question,"user");message(row.answer,"assistant");lastReply=row.answer;}
+      $("read-reply").disabled=!lastReply;
+      messageOffset=data.exchanges.length;$("older-messages").hidden=!data.hasMore;
+      renderChats();$("chat-sidebar").open=matchMedia("(min-width:1100px)").matches;
+    }catch(error){if(generation===version)$("chat-status").textContent=error.message;}
+  }
+  $("new-chat").onclick=freshChat;
+  $("older-chats").onclick=async()=>{
+    const generation=version;
+    try{const data=await api("/api/conversations?offset="+savedConversations.length);if(generation!==version)return;savedConversations.push(...data.conversations);renderChats();$("older-chats").hidden=!data.hasMore;}
+    catch(error){$("chat-status").textContent=error.message;}
+  };
+  $("older-messages").onclick=async()=>{
+    const generation=version,id=currentConversation;
+    try{const data=await api("/api/conversations/"+encodeURIComponent(id)+"?offset="+messageOffset);if(generation!==version||id!==currentConversation)return;
+      const fragment=document.createDocumentFragment();for(const row of data.exchanges)for(const [text,role] of [[row.question,"user"],[row.answer,"assistant"]]){const el=document.createElement("div");el.className="message "+role;el.textContent=text;fragment.append(el);}
+      $("messages").prepend(fragment);messageOffset+=data.exchanges.length;$("older-messages").hidden=!data.hasMore;
+    }catch(error){$("chat-status").textContent=error.message;}
+  };
+  $("test-voice").onclick=()=>window.TaloPlayback.speak($("language").value==="ka"?"გამარჯობა, მე ტალო ვარ. ხმა ჩართულია.":"Hello, I am Talo. Voice playback is ready.");
+  $("read-reply").onclick=()=>{if(lastReply)void window.TaloPlayback.speak(lastReply);};
+  $("stop-reply").onclick=stopSpeech;
+  window.addEventListener("talo:playback-error",event=>{ $("voice-status").textContent=event.detail.message;$("chat-status").textContent=event.detail.message; });
+  window.addEventListener("talo:playback-speaking",()=>{$("voice-status").textContent=$("language").value==="ka"?"ხმა ირთვება.":"Audio playback started.";});
   $("open-settings").onclick = () => $("settings-dialog").showModal();
   $("close-settings").onclick = () => $("settings-dialog").close();
   // Login is always explicit. Never promote an old cookie while the user types.

@@ -79,3 +79,10 @@ For Brave, separately allow microphone access in Talo site permissions. Start co
 On phones, chat messages flow in the page instead of trapping swipes in a second scrolling region. Settings controls can shrink to the available width. The native bridge also applies these layout fixes to the currently deployed page. A microphone permission dialog no longer resets the pending native recognition request as though the app had been intentionally backgrounded.
 
 The matching hosted update requires explicit sign-in on every page load and adds a microphone service selector. Automatic mode tries device/browser recognition and falls back to Gemini when the speech service is unavailable. Cloud mode can also be selected directly. Only the transcribed text enters chat; the transcription endpoint does not archive recordings. Cloud input pauses while transcribing, needs internet and Gemini quota, and is not a full-duplex streaming voice service.
+
+
+### Companion 0.2.2 native voice routing
+
+The companion selects native phone speech and disables the browser-only cloud microphone option. The HONOR WebView could not start its audio source even with RECORD_AUDIO granted; the native speech service successfully started/stopped and native TTS reported start/end. Inline media playback is enabled for hosted fallback audio. Remote WebView debugging is off by default; a temporary diagnostic build was used for these checks. Native speech may still use the phone vendor's online recognition service; it is not a guarantee of offline recognition.
+
+The matching hosted update adds a fresh thread on sign-in, private saved-chat navigation, visible Test voice / Read reply actions, and browser cloud TTS fallback. It requires the owner's source push and deployment; replacing the APK alone does not deploy those changes.

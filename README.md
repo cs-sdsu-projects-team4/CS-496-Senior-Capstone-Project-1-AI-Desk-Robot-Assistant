@@ -2,6 +2,8 @@
 
 ## Talo: product and technology overview
 
+The hosted website and mobile companion use `hosted_app.py`, Supabase accounts/history, and cloud answer providers (OpenRouter/Gemini). They do not run a local language model on the hosting service. `server.py` is a separate localhost demo with optional local models and speech assets. The older local-runtime details below apply to that demo.
+
 Talo is an experimental voice-enabled desk assistant and the software prototype for a planned physical robot. The current application runs on a computer and provides chat, optional cloud and local models, speech input/output, reminders and limited conversation memory. Physical motors, sensing, owner identification and Webots integration are future work; the software cannot control the proposed robot yet.
 
 - **HTML, CSS and JavaScript** provide the browser interface, mobile layout, theme and language controls, microphone capture and interaction states. The Georgian interface is a draft and needs native-speaker review; the current offline recognizer is English-only.
@@ -118,3 +120,16 @@ The public website and mobile companion use the hosted cloud-only API: OpenRoute
 Hosted settings now open in a dedicated dialog, including microphone service, provider, voice, volume, memory and display preferences. Account startup uses `/api/bootstrap` to verify the session once and fetch history/profile concurrently, instead of three sequential authenticated requests. Responses include a `Server-Timing` app duration for performance diagnosis. This reduces application overhead but cannot remove a hosting cold start, provider queueing or cloud transcription latency.
 
 Cloud dictation distinguishes recording from transcription. Stopping recording finishes transcription; canceling during transcription aborts it. Recognized text stays in the composer until Send. Conversation mode submits recognized, activated requests automatically. Quiet-voice detection uses an adaptive threshold, and the UI reports transcription separately from AI processing.
+
+
+### Saved chat threads and voice playback
+
+Each sign-in opens a blank conversation. Saved chats appear in the sidebar (a collapsible list on mobile); New chat starts another blank thread. The conversation list and older messages have pagination. Existing unthreaded history is preserved as Earlier conversations. Preferred-name memory remains account-wide, and relevant archived memory can still be included when memory is enabled. Selecting a different answer provider keeps the current thread.
+
+Migration `003_conversations.sql` adds private conversation ownership, a composite owner/thread foreign key, and a compatibility trigger for already-deployed clients. It was applied to the Talo Supabase project; do not rerun it as a new migration. Embedded PostgreSQL tests verify account isolation and reject exchanges attached to another user's chat.
+
+`hosted/playback.js` owns all voice playback and cancellation. It uses native/device voices first and falls back to the authenticated `/api/speak` endpoint when voices are absent or fail. Cloud speech generation uses the verified available Gemini model `gemini-3.8-flash-lite-tts`, overridable with server-side `TALO_TTS_MODEL`. Clips are limited in length and request rate and returned as WAV audio without being archived. This is separate from the answer provider: OpenRouter can write the reply while a device voice or Gemini speaks it. Cloud voice requires Gemini quota. Test voice and Read reply provide explicit playback actions and visible errors.
+
+Speech playback pauses recognition by default to avoid capturing Talo's own voice. Stop speaking interrupts immediately. Experimental voice interruption can be enabled in Settings; use headphones to reduce feedback. The app does not identify speakers or reliably distinguish background TV from the user.
+
+Android 0.2.2 selects native phone speech instead of embedded WebView recording. On the HONOR, native capture/playback start/end checks passed, while browser capture returned NotReadableError (Could not start audio source) despite granted Android permission. The website now distinguishes capture/service/session errors from denied permission. Browser regression tests cover blank sign-in, reopening history, transcription, OpenRouter availability, and Android microphone routing. A separate playback regression exercises actual browser WAV loading/playback and cancellation with no installed device voices.

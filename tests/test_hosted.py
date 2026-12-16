@@ -63,7 +63,7 @@ class HostedTests(unittest.TestCase):
             self.assertEqual(remote.call_args_list[1].kwargs['headers']['Authorization'],'Bearer user-a-token')
 
     def test_chat_uses_server_history_and_saves_verified_owner(self):
-        with patch('hosted_app.requests.request',side_effect=[self.response({'id':USER_A}),self.response([{'question':'My name is Davit','answer':'Hello Davit'}]),self.response([{'display_name':'Davit'}]),self.response({},201)]) as remote, patch('hosted_app.providers.bounded_cloud_reply',return_value='Your name is Davit.') as ai:
+        with patch('hosted_app.requests.request',side_effect=[self.response({'id':USER_A}),self.response([{'question':'My name is Davit','answer':'Hello Davit'}]),self.response([{'display_name':'Davit'}]),self.response({},201),self.response({},201)]) as remote, patch('hosted_app.providers.bounded_cloud_reply',return_value='Your name is Davit.') as ai:
             result=self.client.post('/api/chat',json={'message':'What is my name?','provider':'automatic','consent':True,'user_id':USER_B},headers={'Origin':ORIGIN})
             self.assertEqual(result.status_code,200)
             self.assertEqual(result.json['provider'],'openrouter')
@@ -115,9 +115,53 @@ class HostedTests(unittest.TestCase):
             result=self.client.get('/api/bootstrap')
             self.assertEqual(result.status_code,200)
             self.assertEqual(result.json['profile']['display_name'],'Davit')
-            self.assertEqual(result.json['history']['exchanges'][0]['question'],'Hi')
+            self.assertEqual(result.json['history']['exchanges'],[])
+            self.assertEqual(len(result.json['conversations']),1)
             self.assertEqual(remote.call_count,3)
             self.assertEqual(sum(call.args[1].endswith('/auth/v1/user') for call in remote.call_args_list),1)
+
+    def test_new_chat_starts_without_prior_chat_messages(self):
+        with patch('hosted_app.requests.request',side_effect=[self.response({'id':USER_A}),self.response([]),self.response({},201),self.response({},201)]) as remote, patch('hosted_app.providers.bounded_cloud_reply',return_value='Hello') as ai:
+            result=self.client.post('/api/chat',json={'message':'Hi','conversationId':None,'consent':True},headers={'Origin':ORIGIN})
+            self.assertEqual(result.status_code,200)
+            self.assertTrue(result.json['archived'])
+            self.assertEqual(ai.call_args.args[2],[{'role':'user','text':'Hi'}])
+            self.assertEqual(remote.call_args_list[-1].kwargs['json']['conversation_id'],result.json['conversationId'])
+            self.assertFalse(any('/talo_exchanges?' in call.args[1] for call in remote.call_args_list))
+
+    def test_foreign_chat_is_not_sent_to_provider(self):
+        with patch('hosted_app.requests.request',side_effect=[self.response({'id':USER_A}),self.response([])]) as remote, patch('hosted_app.providers.bounded_cloud_reply') as ai:
+            result=self.client.post('/api/chat',json={'message':'Hi','conversationId':USER_B,'consent':True},headers={'Origin':ORIGIN})
+            self.assertEqual(result.status_code,404)
+            self.assertIn('user_id=eq.'+USER_A,remote.call_args_list[-1].args[1])
+            ai.assert_not_called()
+
+    def test_switch_to_gemini_keeps_selected_chat_context(self):
+        self.app.config['GEMINI_API_KEY']='test-gemini-key'
+        with patch('hosted_app.requests.request',side_effect=[self.response({'id':USER_A}),self.response([{'id':USER_A}]),self.response([{'question':'Earlier OpenRouter question','answer':'Earlier reply'}]),self.response([]),self.response({},201)]) as remote, patch('hosted_app.providers.bounded_cloud_reply',return_value='Hello') as ai:
+            result=self.client.post('/api/chat',json={'message':'Hi','provider':'gemini','conversationId':USER_A,'consent':True},headers={'Origin':ORIGIN})
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json['provider'],'gemini')
+            self.assertEqual(ai.call_args.args[2][0]['text'],'Earlier OpenRouter question')
+            self.assertIn('conversation_id=eq.'+USER_A,remote.call_args_list[2].args[1])
+            self.assertEqual(remote.call_args_list[-1].kwargs['json']['conversation_id'],USER_A)
+
+    def test_cloud_voice_returns_audio_without_archiving(self):
+        import base64
+        self.app.config['GEMINI_API_KEY']='test-key'
+        audio=b'RIFF'+b'a'*100
+        with patch('hosted_app.requests.request',return_value=self.response({'id':USER_A})) as auth, patch('hosted_app.requests.post',return_value=self.response({'candidates':[{'content':{'parts':[{'inlineData':{'data':base64.b64encode(audio).decode()}}]}}]})):
+            result=self.client.post('/api/speak',json={'text':'Hello','voice':'Kore'},headers={'Origin':ORIGIN})
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.mimetype,'audio/wav')
+            self.assertEqual(result.data,audio)
+            self.assertEqual(auth.call_count,1)
+
+    def test_cloud_voice_rejects_unknown_voice_and_oversize_text(self):
+        with patch('hosted_app.requests.request',return_value=self.response({'id':USER_A})),patch('hosted_app.requests.post') as speech:
+            for data in [{'text':'Hello','voice':'unknown'},{'text':'a'*1201}]:
+                self.assertEqual(self.client.post('/api/speak',json=data,headers={'Origin':ORIGIN}).status_code,400)
+            speech.assert_not_called()
 
     def test_missing_consent_prevents_provider_call(self):
         with patch('hosted_app.requests.request',return_value=self.response({'id':USER_A})),patch('hosted_app.providers.bounded_cloud_reply') as ai:
@@ -134,7 +178,7 @@ class HostedTests(unittest.TestCase):
                 self.assertIn(flag,result.headers['Set-Cookie'])
 
     def test_preferred_name_survives_empty_recent_history(self):
-        with patch('hosted_app.requests.request',side_effect=[self.response({'id':USER_A}),self.response([]),self.response([{'display_name':'Davit'}]),self.response({},201)]), patch('hosted_app.providers.bounded_cloud_reply',return_value='Davit.') as ai:
+        with patch('hosted_app.requests.request',side_effect=[self.response({'id':USER_A}),self.response([]),self.response([{'display_name':'Davit'}]),self.response({},201),self.response({},201)]), patch('hosted_app.providers.bounded_cloud_reply',return_value='Davit.') as ai:
             result=self.client.post('/api/chat',json={'message':'What is my name?','consent':True},headers={'Origin':ORIGIN})
             self.assertEqual(result.status_code,200)
             self.assertIn('Davit',ai.call_args.args[3])
@@ -147,7 +191,7 @@ class HostedTests(unittest.TestCase):
             self.assertEqual(remote.call_args.kwargs['headers']['Authorization'],'Bearer user-a-token')
 
     def test_explicit_name_is_persisted_after_reply(self):
-        with patch('hosted_app.requests.request',side_effect=[self.response({'id':USER_A}),self.response([]),self.response({},201),self.response({},201)]) as remote, patch('hosted_app.providers.bounded_cloud_reply',return_value='Hello Davit.'):
+        with patch('hosted_app.requests.request',side_effect=[self.response({'id':USER_A}),self.response([]),self.response({},201),self.response({},201),self.response({},201)]) as remote, patch('hosted_app.providers.bounded_cloud_reply',return_value='Hello Davit.'):
             result=self.client.post('/api/chat',json={'message':'My name is Davit','consent':True},headers={'Origin':ORIGIN})
             self.assertEqual(result.status_code,200)
             self.assertEqual(result.json['displayName'],'Davit')

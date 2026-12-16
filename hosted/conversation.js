@@ -21,7 +21,11 @@
       waiting: "Waiting for “Talo” · microphone on",
       active: "Listening · say your next message",
       thinking: "Thinking · you can say “hang up” to stop",
-      speaking: "Speaking · talk to interrupt",
+      speaking: "Speaking · microphone paused to prevent echo",
+      preparing: "Preparing spoken reply…",
+      barge: "Speaking · talk to interrupt (experimental)",
+      capture: "Microphone could not start or is busy. Close other recording apps and retry.",
+      session: "Your sign-in expired. Sign in again; microphone permission is separate.",
       heard: "Heard: ",
       queued: "Your latest message is queued.",
       unsupported:
@@ -31,7 +35,7 @@
       network:
         "The speech service could not connect. Conversation mode stopped; try again or type.",
       error:
-        "Speech recognition stopped. Check your speech service, then start again.",
+        "Device speech recognition is unavailable. Microphone permission may already be granted; check the phone speech service or try browser cloud transcription.",
       setup: "Sign in and configure an AI provider in Settings first.",
       yes: "Yes?",
       none: "Conversation is off.",
@@ -45,7 +49,11 @@
       waiting: "ველოდები „ტალოს“ · მიკროფონი ჩართულია",
       active: "გისმენ · თქვი შემდეგი შეტყობინება",
       thinking: "ვფიქრობ · შესაწყვეტად თქვი „გათიშე“",
-      speaking: "ვლაპარაკობ · შესაწყვეტად დაიწყე საუბარი",
+      speaking: "ვლაპარაკობ · ექოს ასაცილებლად მიკროფონი შეჩერებულია",
+      preparing: "ხმოვანი პასუხი მზადდება…",
+      barge: "ვლაპარაკობ · შესაწყვეტად დაიწყე საუბარი (საცდელი ფუნქცია)",
+      capture: "მიკროფონი ვერ ჩაირთო ან დაკავებულია. დახურე სხვა ჩამწერი აპები და სცადე ხელახლა.",
+      session: "სესია დასრულდა. ხელახლა შედი; მიკროფონის ნებართვა ცალკე პარამეტრია.",
       heard: "გავიგე: ",
       queued: "შენი ბოლო შეტყობინება რიგშია.",
       unsupported:
@@ -83,7 +91,7 @@
   function stopAudio() {
     speechId++;
     speaking = false;
-    window.speechSynthesis?.cancel();
+    window.TaloPlayback.stop();
   }
   function finishTurn() {
     stopAudio();
@@ -108,32 +116,15 @@
   }
   function speak(text) {
     stopAudio();
-    if (!$("speak").checked || !window.speechSynthesis) {
+    if (!$("speak").checked) {
       state.extend();
       status("active");
       return;
     }
     replyText = text;
-    speaking = true;
-    status("speaking");
-    const id = speechId,
-      utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = document.documentElement.lang === "ka" ? "ka-GE" : "en-US";
-    utterance.volume = Number($("volume").value);
-    utterance.voice =
-      speechSynthesis
-        .getVoices()
-        .find((v) => v.voiceURI === $("voice").value) || null;
-    const done = () => {
-      if (id !== speechId || !state.enabled) return;
-      speaking = false;
-      state.extend();
-      status("active");
-    };
-    utterance.onend = done;
-    utterance.onerror = done;
-    speechSynthesis.speak(utterance);
+    void window.TaloPlayback.speak(text);
   }
+
   function dispatch(text) {
     if (window.taloVoice.busy()) {
       queued = text;
@@ -174,7 +165,7 @@
     }
   }
   function capture() {
-    if (!state.enabled || recognition) return;
+    if (!state.enabled || recognition || (window.TaloPlayback.active() && !$("voice-interrupt").checked)) return;
     const Recognition =
       window.TaloRecognition || window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
@@ -230,15 +221,7 @@
     current.onerror = (event) => {
       if (epoch !== generation) return;
       if (["no-speech", "aborted"].includes(event.error)) return;
-      stop(
-        ["not-allowed", "audio-capture"].includes(
-          event.error,
-        )
-          ? "permission"
-          : event.error === "network"
-            ? "network"
-            : "error",
-      );
+      stop(event.error === "not-allowed" ? "permission" : event.error === "audio-capture" ? "capture" : event.error === "session-expired" ? "session" : event.error === "network" ? "network" : "error");
     };
     current.onend = () => {
       if (recognition === current) recognition = null;
@@ -287,6 +270,18 @@
       }
     }, 250);
   };
+  window.addEventListener("talo:playback-start", () => {
+    if(!state.enabled)return;
+    speaking=true;clearTimeout(restart);
+    if(recognition && !$("voice-interrupt").checked){const old=recognition;recognition=null;old.abort();}
+    status("preparing");
+  });
+  window.addEventListener("talo:playback-speaking", () => {if(state.enabled)status($("voice-interrupt").checked ? "barge" : "speaking");});
+  window.addEventListener("talo:playback-end", () => {
+    if(!state.enabled||!speaking)return;
+    speaking=false;state.extend();status("active");
+    clearTimeout(restart);restart=setTimeout(capture,400);
+  });
   window.addEventListener("talo:reply", (event) => {
     if (state.enabled) {
       state.extend();

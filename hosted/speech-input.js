@@ -42,7 +42,7 @@
           const response = await fetch('/api/transcribe',{method:'POST',credentials:'same-origin',headers:{'Content-Type':mime},body:blob,signal:this.controller.signal});
           const data = await response.json();
           if (!this.running) return;
-          if (!response.ok) { this.fail(response.status === 401 ? 'not-allowed' : 'network',data.error); return; }
+          if (!response.ok) { this.fail(response.status === 401 ? 'session-expired' : 'network',data.error); return; }
           if (data.text) {
             const result = [{transcript:data.text,confidence:0}]; result.isFinal = true;
             this.owner.onresult?.({results:[result],resultIndex:0});
@@ -101,7 +101,7 @@
       native.onend = e => {if(this.running && this.inner===native){this.running=false;this.onend?.(e);}};
       native.onerror = e => {
         if (!this.running || this.inner!==native) return;
-        if (['network','service-not-allowed'].includes(e.error) && cloudAvailable && navigator.mediaDevices && window.MediaRecorder) {
+        if (!window.__taloNativeInstalled && ['network','service-not-allowed'].includes(e.error) && cloudAvailable && navigator.mediaDevices && window.MediaRecorder) {
           native.onend=null; native.onerror=null; native.abort(); fallback();
         } else this.onerror?.(e);
       };

@@ -134,6 +134,9 @@ export default function App() {
       ) : (
         <WebView<object>
           ref={web}
+          webviewDebuggingEnabled={process.env.EXPO_PUBLIC_TALO_DIAGNOSTICS === "1"}
+          mediaPlaybackRequiresUserAction={false}
+          allowsInlineMediaPlayback
           injectedJavaScriptBeforeContentLoaded={nativeVoiceScript}
           injectedJavaScriptBeforeContentLoadedForMainFrameOnly
           onMessage={voice.onMessage}

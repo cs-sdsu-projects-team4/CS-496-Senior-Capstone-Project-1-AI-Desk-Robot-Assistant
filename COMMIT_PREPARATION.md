@@ -37,7 +37,7 @@ git diff --cached
 After reviewing the staged code, the owner can commit and push. Use the co-author trailers below for teammates who contributed to this change; repository collaborator access already exists independently of these credits.
 
 ```bash
-git commit -m "Fix voice transcription flow and streamline hosted settings" \
+git commit -m "Add saved chat threads and restore mobile and browser voice playback" \
   -m "Co-authored-by: Beka Kutsurua <110105024+Beka-Kutsurua@users.noreply.github.com>
 Co-authored-by: rafo-77 <156901424+rafo-77@users.noreply.github.com>
 Co-authored-by: Abajyan1234 <210424311+Abajyan1234@users.noreply.github.com>
@@ -66,3 +66,12 @@ Browser regression check (install playwright-core separately, or point TALO_PLAY
 Latest hosted cleanup: all configuration is behind Settings; provider options remain cloud-only. A bootstrap endpoint reduces account startup to one authenticated application request with concurrent history/profile reads. Warm production health was measured at approximately 0.12 seconds; one direct synthetic text request took about 2.1 seconds through OpenRouter and 4.0 through Gemini. These are single warm measurements, not latency guarantees or measurements of the full speech flow. Render free cold starts and cloud transcription remain separate sources of delay. No hosting plan upgrade or platform migration has been performed.
 
 Voice-flow follow-up: cloud Stop now finishes a recording for transcription instead of discarding it; Cancel aborts an in-progress transcription. Dictation confirms recognized text without submitting it. Conversation mode shows transcription as a separate phase, and quiet synthetic audio is covered by the browser regression. These hosted source changes still require the owner push and deployment.
+
+
+## Saved chats and speech playback release
+
+New sign-ins start blank; history is navigable by account-owned threads with pagination. Existing exchanges were preserved by migration 003, which is already applied in Talo Supabase (zero unassigned exchanges verified). A compatibility trigger keeps the currently deployed server working before the source deployment. Do not rerun the migration.
+
+Android 0.2.2 forces native speech routing and permits inline audio. The phone native capture and TTS start/end checks passed. Its WebView capture failure was reproduced as NotReadableError, distinct from permission denial. The desktop browser reported zero installed voices. The new shared playback controller uses device/native voices or authenticated Gemini WAV fallback and reports failures. Microphone capture pauses during playback by default; optional voice interruption remains experimental. No speaker identification is implemented.
+
+Validation: 26 hosted Python tests, account/thread ownership PostgreSQL tests, isolated browser conversation/history tests, browser WAV playback/Stop/error tests, mobile TypeScript/lint and 20 Expo Doctor checks passed. Real Gemini voice generation returned valid WAV audio. Hosted code still needs the owner's commit/push and deployment. The assistant has not committed or pushed.

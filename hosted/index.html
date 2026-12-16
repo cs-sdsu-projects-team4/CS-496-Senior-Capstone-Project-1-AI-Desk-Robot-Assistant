@@ -10,6 +10,7 @@
     <title>Talo · Your desk companion</title>
     <link rel="stylesheet" href="/hosted/style.css" />
     <script defer src="/hosted/speech-input.js"></script>
+    <script defer src="/hosted/playback.js"></script>
     <script defer src="/hosted/app.js"></script>
     <script defer src="/hosted/voice-state.js"></script>
     <script defer src="/hosted/conversation.js"></script>
@@ -66,24 +67,26 @@
               requests, even after older messages leave recent context. You can
               correct it here.
             </p>
-            <label for="provider" data-i18n="provider">AI provider</label
+            <label for="provider" data-i18n="provider">Answer provider</label
             ><select id="provider">
               <option value="automatic" data-i18n="automatic">
                 Automatic · OpenRouter, then Gemini
               </option>
               <option value="openrouter">OpenRouter</option>
               <option value="gemini">Gemini</option></select
-            ><label class="check"
+>
+            <p class="hint" data-i18n="providerHelp">Answer provider selects the AI that writes replies. Speech recognition and voice playback are separate; Gemini may transcribe browser audio or provide a voice when device voices are missing.</p>
+            <label class="check"
               ><input id="consent" type="checkbox" checked /><span data-i18n="consent"
                 >Use Talo memory · save conversations to my account</span
               ></label
             ><label class="check"
-              ><input id="speak" type="checkbox" /><span data-i18n="speak"
-                >Speak replies using browser voices</span
+              ><input id="speak" type="checkbox" checked /><span data-i18n="speak"
+                >Speak replies</span
               ></label
             ><label for="voice" data-i18n="voice">Voice</label
-            ><select id="voice"></select
-            ><label for="volume" data-i18n="volume">Volume</label
+            ><select id="voice"></select><label class="check"><input id="voice-interrupt" type="checkbox"/><span data-i18n="voiceInterrupt">Allow voice interruption · experimental; use headphones to avoid echo</span></label><button id="test-voice" type="button" class="secondary" data-i18n="testVoice">Test voice</button><p id="voice-status" class="hint" role="status"></p>
+            <label for="volume" data-i18n="volume">Volume</label
             ><input
               id="volume"
               type="range"
@@ -145,6 +148,8 @@
         </p>
       </section>
       <section id="workspace" class="panel" hidden>
+        <details id="chat-sidebar"><summary data-i18n="savedChats">Saved chats</summary><nav id="chat-list" aria-label="Saved chats"></nav><button id="older-chats" type="button" class="secondary" hidden data-i18n="olderChats">Load more chats</button></details>
+        <button id="new-chat" type="button" class="secondary" data-i18n="newChat">New chat</button>
         <div class="chat-heading">
           <div>
             <h2 data-i18n="chat">Talk to Talo</h2>
@@ -171,7 +176,7 @@
           </p>
         </section>
 
-        <div id="messages" role="log" aria-live="polite"></div>
+        <button id="older-messages" type="button" class="secondary" hidden data-i18n="olderMessages">Load earlier messages</button><div id="messages" role="log" aria-live="polite"></div>
         <p id="chat-status" role="status"></p>
         <form id="chat-form">
           <label class="sr-only" for="message" data-i18n="message"
@@ -187,7 +192,7 @@
             data-i18n="dictate"
           >
             Speak message</button
-          ><span id="dictation-status" role="status"></span>
+          ><button id="read-reply" type="button" disabled class="secondary" data-i18n="readReply">Read reply</button><button id="stop-reply" type="button" class="secondary" data-i18n="stop">Stop speaking</button><span id="dictation-status" role="status"></span>
         </div>
 
         <section class="device">

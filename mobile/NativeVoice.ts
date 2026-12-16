@@ -13,6 +13,8 @@ export const nativeVoiceScript = `(() => {
  window.__taloNativeInstalled=true;
  const repairLayout=()=>{if(document.getElementById('talo-touch-layout'))return;const style=document.createElement('style');style.id='talo-touch-layout';style.textContent='.settings,.settings>*{min-width:0}.settings input,.settings select{width:100%}#messages{height:auto!important;max-height:none!important;overflow:visible!important;min-height:180px}textarea{resize:none}';document.head?.appendChild(style);};
  if(document.head)repairLayout();else document.addEventListener('DOMContentLoaded',repairLayout,{once:true});
+ const usePhoneMicrophone=()=>{const select=document.getElementById('speech-service');if(select){const cloud=select.querySelector('[value="cloud"]');if(cloud)cloud.disabled=true;select.value='auto';const device=select.querySelector('[value="auto"]');if(device)device.textContent=document.documentElement.lang==='ka'?'ტელეფონის მეტყველების სერვისი':'Phone speech service';}};
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',usePhoneMicrophone,{once:true});else usePhoneMicrophone();
  const captures=new Map(), utterances=new Map(), listeners=new Set(); let next=0;
  const post=data=>window.ReactNativeWebView.postMessage(JSON.stringify({channel:'talo-voice-v1',...data}));
  class Recognition {

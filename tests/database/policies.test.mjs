@@ -28,10 +28,16 @@ try {
       ('${a}','Alice question','Alice answer','openrouter'),
       ('${b}','Bob question','Bob answer','gemini');
     insert into public.talo_profiles values ('${a}','Alice'),('${b}','Bob');
-    set role authenticated;
+
   `);
+  await db.exec(await readFile(new URL('../../migrations/003_conversations.sql', import.meta.url),'utf8'));
+  const owned=(await db.query('select id,user_id from talo_conversations')).rows;
+  await db.exec('set role authenticated');
   assert.equal((await db.query('select current_user as role')).rows[0].role,'authenticated');
   await db.query("select set_config('request.jwt.claim.sub',$1,false)",[a]);
+  assert.equal((await db.query('select * from talo_conversations')).rows.length,1);
+  const other=owned.find(c=>c.user_id===b).id;
+  await assert.rejects(db.query('insert into talo_exchanges(user_id,conversation_id,question,answer,provider) values($1,$2,$3,$4,$5)',[a,other,'forged','forged','openrouter']),e=>e.code==='23503');
   let rows=(await db.query('select question from public.talo_exchanges')).rows;
   assert.deepEqual(rows,[{question:'Alice question'}]);
   assert.equal((await db.query('select display_name from public.talo_profiles')).rows[0].display_name,'Alice');
