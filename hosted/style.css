@@ -159,7 +159,7 @@ summary {
 #messages {
   height: clamp(220px, 42dvh, 500px);
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-y: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -348,4 +348,12 @@ button:disabled {
 }
 #messages {
   height: clamp(180px, 32dvh, 400px);
+}
+
+/* One page scroll surface on touch screens; no nested message scroll trap. */
+.settings, .settings > *, .panel, #chat-form { min-width: 0; }
+.settings input, .settings select { width: 100%; }
+@media (max-width: 600px), (pointer: coarse) {
+  #messages { height: auto; min-height: 180px; max-height: none; overflow: visible; }
+  textarea { resize: none; }
 }

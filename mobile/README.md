@@ -72,3 +72,10 @@ After installing this APK with USB debugging authorized:
 ```
 
 For Brave, separately allow microphone access in Talo site permissions. Start conversation mode explicitly. Wake accuracy and echo interruption still need real room/device testing.
+
+
+### Companion 0.2.1 touch fix
+
+On phones, chat messages flow in the page instead of trapping swipes in a second scrolling region. Settings controls can shrink to the available width. The native bridge also applies these layout fixes to the currently deployed page. A microphone permission dialog no longer resets the pending native recognition request as though the app had been intentionally backgrounded.
+
+The matching hosted update requires explicit sign-in on every page load and adds a microphone service selector. Automatic mode tries device/browser recognition and falls back to Gemini when the speech service is unavailable. Cloud mode can also be selected directly. Only the transcribed text enters chat; the transcription endpoint does not archive recordings. Cloud input pauses while transcribing, needs internet and Gemini quota, and is not a full-duplex streaming voice service.

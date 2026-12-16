@@ -11,6 +11,8 @@ import * as Speech from "expo-speech";
 export const nativeVoiceScript = `(() => {
  if(window.__taloNativeInstalled) return true;
  window.__taloNativeInstalled=true;
+ const repairLayout=()=>{if(document.getElementById('talo-touch-layout'))return;const style=document.createElement('style');style.id='talo-touch-layout';style.textContent='.settings,.settings>*{min-width:0}.settings input,.settings select{width:100%}#messages{height:auto!important;max-height:none!important;overflow:visible!important;min-height:180px}textarea{resize:none}';document.head?.appendChild(style);};
+ if(document.head)repairLayout();else document.addEventListener('DOMContentLoaded',repairLayout,{once:true});
  const captures=new Map(), utterances=new Map(), listeners=new Set(); let next=0;
  const post=data=>window.ReactNativeWebView.postMessage(JSON.stringify({channel:'talo-voice-v1',...data}));
  class Recognition {
@@ -44,6 +46,7 @@ export function useNativeVoice(
   const captureId = useRef<number | null>(null);
   const epoch = useRef(0);
   const speechEpoch = useRef(0);
+  const requestingPermission = useRef(false);
   const foreground = useRef(AppState.currentState === "active");
   const emit = useCallback(
     (data: unknown) => {
@@ -74,7 +77,7 @@ export function useNativeVoice(
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
       foreground.current = state === "active";
-      if (!foreground.current) {
+      if (!foreground.current && !requestingPermission.current) {
         emit({ kind: "background" });
         reset();
       }
@@ -143,9 +146,19 @@ export function useNativeVoice(
         const generation = epoch.current;
         captureId.current = id;
         try {
-          const permission =
-            await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-          if (generation !== epoch.current || !foreground.current) return;
+          let permission = await ExpoSpeechRecognitionModule.getPermissionsAsync();
+          if (!permission.granted) {
+            requestingPermission.current = true;
+            try { permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync(); }
+            finally { requestingPermission.current = false; }
+          }
+          if (generation !== epoch.current) return;
+          if (!foreground.current) {
+            emit({ id, type: "error", error: "aborted" });
+            emit({ id, type: "end" });
+            captureId.current = null;
+            return;
+          }
           if (!permission.granted) {
             emit({ id, type: "error", error: "not-allowed" });
             emit({ id, type: "end" });

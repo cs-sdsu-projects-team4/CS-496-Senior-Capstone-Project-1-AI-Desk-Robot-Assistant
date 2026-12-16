@@ -37,7 +37,7 @@ git diff --cached
 After reviewing the staged code, the owner can commit and push. Use the co-author trailers below for teammates who contributed to this change; repository collaborator access already exists independently of these credits.
 
 ```bash
-git commit -m "Prepare authenticated hosted Talo demo and mobile companion" \
+git commit -m "Fix mobile scrolling, explicit login and speech service fallback" \
   -m "Co-authored-by: Beka Kutsurua <110105024+Beka-Kutsurua@users.noreply.github.com>
 Co-authored-by: rafo-77 <156901424+rafo-77@users.noreply.github.com>
 Co-authored-by: Abajyan1234 <210424311+Abajyan1234@users.noreply.github.com>
@@ -54,3 +54,10 @@ Hosting is now live at https://talo-assistant.onrender.com from the owner-pushed
 ## Speech restoration update
 
 The uncommitted speech update restores hosted conversation controls with wake-name variants, a 30-second follow-up window, spoken hang-up and immediate playback cancellation. Saved chats default to Talo's account-owned database and remain available across provider switches; turning memory off keeps context only in the current session. The Android 0.2.0 companion adds native recognition/playback and microphone permission. Hosted source updates require an owner push and subsequent Render deployment; building the APK alone does not update the website. Real-device wake accuracy and echo interruption remain to be checked.
+
+
+## Touch, sign-in and speech-service regression fixes
+
+This update removes nested chat scrolling on touch screens and constrains settings widths. Every new page load clears the previous session cookie and requires explicit credentials; there is no background session restore while typing. The microphone selector offers device/browser recognition with Gemini audio fallback, or direct cloud transcription. The protected transcription endpoint bounds request size/rate and never archives audio. Cloud input pauses during transcription and depends on provider availability. Native 0.2.1 includes the touch layout patch and handles microphone permission dialogs without canceling the pending recognition request.
+
+Browser regression check (install playwright-core separately, or point TALO_PLAYWRIGHT_MODULE at an existing installation): `node tests/browser-regression.cjs`. It uses a separate headless Brave instance and simulated microphone events; it does not access your browser profile or room microphone. A separate real Gemini test successfully transcribed a synthetic test recording. Actual room wake recognition still needs a spoken device test.

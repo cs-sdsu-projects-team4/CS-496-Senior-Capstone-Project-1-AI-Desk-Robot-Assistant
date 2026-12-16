@@ -8,8 +8,12 @@
   let recognition = null,
     activeRequest = null;
   let SpeechRecognition =
-    window.SpeechRecognition || window.webkitSpeechRecognition;
+    window.TaloRecognition || window.SpeechRecognition || window.webkitSpeechRecognition;
   const translations = {
+    speechService: "მიკროფონის სერვისი",
+    speechAuto: "ავტომატური · მოწყობილობა/ბრაუზერი, შემდეგ Gemini",
+    speechCloud: "Gemini-ს ღრუბლოვანი მიკროფონი",
+    cloudSpeechNotice: "თუ მოწყობილობის სერვისი ვერ მუშაობს ან ღრუბლოვან მიკროფონს აირჩევ, მოკლე აუდიოჩანაწერებს Gemini ამოიცნობს. ტალო აუდიოს არ ინახავს. თითოეული ფრაზის ამოცნობისას ღრუბლოვანი ხმოვანი შეყვანა მცირე ხნით შეჩერდება.",
     preferredName: "სახელი, რომელიც ტალომ უნდა დაიმახსოვროს",
     saveName: "სახელის შენახვა",
     nameHint:
@@ -18,7 +22,7 @@
     dictate: "შეტყობინების კარნახი",
     stopDictation: "მიკროფონის შეჩერება",
     dictationHint:
-      "არასავალდებულო ხმოვანი შეყვანისას აუდიო შესაძლოა ბრაუზერის მეტყველების სერვისს გაეგზავნოს. შეამოწმე ტექსტი და დააჭირე გაგზავნას.",
+      "მეტყველებას ჯერ მოწყობილობის ან ბრაუზერის სერვისი ამოიცნობს. თუ ის მიუწვდომელია, მოკლე აუდიოჩანაწერებს Gemini ამუშავებს; ტალო აუდიოს არ ინახავს. გაგზავნამდე შეამოწმე ტექსტი.",
     dictationListening: "გისმენ… შეამოწმე ამოცნობილი ტექსტი გაგზავნამდე.",
     dictationUnsupported:
       "ამ ბრაუზერში ხმოვანი შეყვანა მიუწვდომელია. აკრიფე შეტყობინება.",
@@ -175,6 +179,7 @@
     stopRecognition();
     busy = false;
     user = null;
+    window.taloCloudSpeech?.(false);
     window.dispatchEvent(new Event("talo:logout"));
     stopSpeech();
     $("workspace").hidden = true;
@@ -221,6 +226,7 @@
     const profile = await api("/api/profile");
     if (generation !== version) return;
     user = me;
+    window.taloCloudSpeech?.(me.cloudSpeech === true);
     transientHistory = [];
     $("consent").checked = true;
     $("preferred-name").value = profile.display_name || "";
@@ -358,6 +364,7 @@
     }
   };
   $("dictate").onclick = () => {
+    window.dispatchEvent(new Event("talo:stop-conversation"));
     if (recognition) {
       recognition.stop();
       return;
@@ -388,6 +395,7 @@
         .join(" ")
         .slice(0, 4000);
     };
+    active.onsourcechange = () => { $("dictation-status").textContent = $("language").value === "ka" ? "ღრუბლოვანი მიკროფონი · აუდიოს Gemini ამუშავებს" : "Cloud microphone · Gemini transcribes audio"; };
     active.onerror = (event) => {
       if (generation !== version || recognition !== active) return;
       $("dictation-status").textContent = t(
@@ -432,6 +440,7 @@
   window.taloVoice = Object.freeze({
     ready: () => Boolean(user && Object.values(user.providers).some(Boolean)),
     busy: () => busy,
+    stopDictation: stopRecognition,
     send: (text) => {
       $("message").value = text;
       $("chat-form").requestSubmit();
@@ -448,7 +457,7 @@
   });
   window.addEventListener("talo:native-ready", () => {
     SpeechRecognition =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
+      window.TaloRecognition || window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognition) {
       $("dictate").disabled = false;
       $("dictation-status").textContent = "";
@@ -500,8 +509,6 @@
         );
       }),
   );
-  loadAccount().catch((error) => {
-    if (error.message !== "Please sign in.")
-      $("login-status").textContent = error.message;
-  });
+  // Login is always explicit. Never promote an old cookie while the user types.
+  loggedOut();
 })();

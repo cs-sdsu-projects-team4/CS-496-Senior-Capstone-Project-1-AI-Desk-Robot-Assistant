@@ -100,3 +100,12 @@ npm test --prefix tests/database
 ```
 
 These tests apply the actual SQL migrations to an ephemeral PGlite PostgreSQL engine and exercise authenticated/anonymous roles, cross-account reads and writes, profile upserts and deletion restrictions. The test auth.uid fixture models verified identities; it does not replace live Supabase JWT integration testing.
+
+
+### Hosted microphone and mobile touch update
+
+Mobile chat uses the page scroll rather than a nested message scroller. Each new page load requires explicit credentials, so an old account cookie cannot restore the workspace while someone types an email.
+
+Microphone service can be automatic (device/browser first) or Gemini cloud transcription. If browser recognition reports its service unavailable, automatic mode can use the authenticated `/api/transcribe` endpoint. Short recordings are processed in memory and sent to Gemini; this endpoint does not archive audio. Transcribed requests use the selected chat provider and existing account memory. Cloud input needs internet and Gemini quota, and pauses during transcription; it is not full-duplex streaming. Recognition quality and speaker interruption should be tested in the demo room.
+
+Android companion 0.2.1 also fixes settings width and applies the touch layout correction to the hosted page. `tests/browser-regression.cjs` simulates browser recognition failure, cloud fallback, wake activation, chat submission, microphone stop, explicit login and mobile layout in an isolated headless browser. It does not record the room microphone.

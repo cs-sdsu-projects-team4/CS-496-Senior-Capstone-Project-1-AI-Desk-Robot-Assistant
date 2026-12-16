@@ -9,6 +9,7 @@
     <meta name="theme-color" content="#181628" />
     <title>Talo · Your desk companion</title>
     <link rel="stylesheet" href="/hosted/style.css" />
+    <script defer src="/hosted/speech-input.js"></script>
     <script defer src="/hosted/app.js"></script>
     <script defer src="/hosted/voice-state.js"></script>
     <script defer src="/hosted/conversation.js"></script>
@@ -44,19 +45,19 @@
           Use your invited project account. Your conversations belong to your
           account.
         </p>
-        <form id="login-form">
+        <form id="login-form" autocomplete="off">
           <label for="email" data-i18n="email">Email</label
           ><input
             id="email"
             type="email"
-            autocomplete="username"
+            autocomplete="off"
             maxlength="254"
             required
           /><label for="password" data-i18n="password">Password</label
           ><input
             id="password"
             type="password"
-            autocomplete="current-password"
+            autocomplete="off"
             maxlength="1024"
             required
           /><button id="login-button" type="submit" data-i18n="signin">
@@ -140,6 +141,12 @@
             </p>
           </div>
         </details>
+        <label for="speech-service" data-i18n="speechService">Microphone service</label>
+        <select id="speech-service">
+          <option value="auto" data-i18n="speechAuto">Automatic · device/browser, then Gemini</option>
+          <option value="cloud" data-i18n="speechCloud">Gemini cloud microphone</option>
+        </select>
+        <p class="hint" data-i18n="cloudSpeechNotice">If the device service fails or you choose cloud microphone, short audio recordings go to Gemini for transcription. Talo does not save recordings. Cloud speech pauses briefly to transcribe each utterance.</p>
         <section
           id="conversation-panel"
           data-state="off"
@@ -176,8 +183,7 @@
           ><span id="dictation-status" role="status"></span>
         </div>
         <p class="hint" data-i18n="dictationHint">
-          Optional speech input may send audio to your browser's speech service.
-          Review the text, then press Send.
+          Speech uses your device/browser service first. If unavailable, short audio recordings are sent to Gemini for transcription and are not saved by Talo. Review dictation before Send.
         </p>
         <section class="device">
           <span class="indicator" aria-hidden="true"></span

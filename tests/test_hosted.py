@@ -28,6 +28,15 @@ class HostedTests(unittest.TestCase):
             app=create_app({'TESTING':True})
             self.assertEqual(app.config['PUBLIC_ORIGIN'],'https://actual-assigned-name.onrender.com')
 
+    def test_opening_page_clears_old_cookie_and_requires_fresh_login(self):
+        result = self.client.get('/')
+        self.assertEqual(result.status_code,200)
+        self.assertIn('Max-Age=0',result.headers['Set-Cookie'])
+        result.close()
+        with patch('hosted_app.requests.request') as remote:
+            self.assertEqual(self.client.get('/api/me').status_code,401)
+            remote.assert_not_called()
+
     def test_missing_session_never_calls_provider(self):
         self.client.delete_cookie('talo_access',path='/api')
         with patch('hosted_app.requests.request') as remote:
@@ -70,6 +79,30 @@ class HostedTests(unittest.TestCase):
             self.assertFalse(result.json['archived'])
             self.assertEqual(remote.call_count,1)
             self.assertEqual(ai.call_args.args[2],context + [{"role":"user","text":"Hi"}])
+
+    def test_audio_requires_authentication(self):
+        self.client.delete_cookie('talo_access',path='/api')
+        with patch('hosted_app.requests.post') as speech:
+            result=self.client.post('/api/transcribe',data=b'a'*200,content_type='audio/webm',headers={'Origin':ORIGIN})
+            self.assertEqual(result.status_code,401)
+            speech.assert_not_called()
+
+    def test_audio_transcription_uses_server_key_and_does_not_archive(self):
+        self.app.config['GEMINI_API_KEY']='test-gemini-key'
+        with patch('hosted_app.requests.request',return_value=self.response({'id':USER_A})) as auth, patch('hosted_app.requests.post',return_value=self.response({'candidates':[{'content':{'parts':[{'text':'Talo hello'}]}}]})) as speech:
+            result=self.client.post('/api/transcribe',data=b'a'*200,content_type='audio/webm;codecs=opus',headers={'Origin':ORIGIN})
+            self.assertEqual(result.json,{'text':'Talo hello'})
+            self.assertEqual(auth.call_count,1)
+            self.assertEqual(speech.call_args.kwargs['headers']['x-goog-api-key'],'test-gemini-key')
+            self.assertNotIn('test-gemini-key',result.get_data(as_text=True))
+
+    def test_audio_rejects_invalid_format_and_size_before_provider(self):
+        self.app.config['GEMINI_API_KEY']='test-key'
+        with patch('hosted_app.requests.request',return_value=self.response({'id':USER_A})), patch('hosted_app.requests.post') as speech:
+            for mime,data,status in [('text/plain',b'a'*200,415),('audio/webm',b'a',400),('audio/webm',b'a'*1000001,400)]:
+                result=self.client.post('/api/transcribe',data=data,content_type=mime,headers={'Origin':ORIGIN})
+                self.assertEqual(result.status_code,status)
+            speech.assert_not_called()
 
     def test_missing_consent_prevents_provider_call(self):
         with patch('hosted_app.requests.request',return_value=self.response({'id':USER_A})),patch('hosted_app.providers.bounded_cloud_reply') as ai:

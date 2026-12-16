@@ -1,0 +1,17 @@
+const {chromium}=require(process.env.TALO_PLAYWRIGHT_MODULE || 'playwright-core');
+const fs=require('fs');const root=require('path').resolve(__dirname,'../hosted');
+(async()=>{const browser=await chromium.launch({executablePath:'/usr/bin/brave',headless:true,args:['--no-sandbox']});const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});let me=0,chat=0,transcribe=0;
+await page.addInitScript(()=>{
+ class Native {start(){setTimeout(()=>this.onerror?.({error:'network'}),10)}abort(){}stop(){this.onend?.({})}}
+ window.SpeechRecognition=Native;
+ Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>({getTracks:()=>[{stop(){window.micStopped=true}}]})}});
+ window.AudioContext=class {resume(){return Promise.resolve()}close(){return Promise.resolve()}createMediaStreamSource(){return{connect(){}}}createAnalyser(){const start=Date.now();return{fftSize:512,getFloatTimeDomainData(a){a.fill(Date.now()-start<350?0.1:0)}}}};
+ window.MediaRecorder=class {static isTypeSupported(){return true}constructor(){this.state='inactive'}start(){this.state='recording'}stop(){this.state='inactive';this.ondataavailable?.({data:new Blob(['a'.repeat(200)])});this.onstop?.()}};
+});
+await page.route('https://talo.test/**',async route=>{const p=new URL(route.request().url()).pathname;
+ if(p.startsWith('/api/')){let data={}; if(p==='/api/me'){me++;data={providers:{openrouter:true,gemini:true},cloudSpeech:true}}if(p==='/api/history')data={exchanges:Array.from({length:8},()=>({question:'Test question',answer:'Test answer'}))};if(p==='/api/profile')data={display_name:''};if(p==='/api/transcribe'){transcribe++;data={text:'Talo how are you'}}if(p==='/api/chat'){chat++;data={reply:'I am ready.',provider:'openrouter',archived:true}}return route.fulfill({json:data});}
+ const f=p==='/'?'index.html':p.split('/').pop();return route.fulfill({body:fs.readFileSync(root+'/'+f),contentType:f.endsWith('.js')?'text/javascript':f.endsWith('.css')?'text/css':'text/html'});
+});
+await page.goto('https://talo.test/');await page.locator('#email').fill('demo@example.com');await page.waitForTimeout(100);if(me!==0)throw Error('Old session resumed without credentials');if(!await page.locator('#login').isVisible())throw Error('Login hidden while typing');await page.locator('#password').fill('test-password');await page.locator('#login-button').click();await page.locator('#workspace').waitFor({state:'visible'});
+const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>innerWidth,messages:getComputedStyle(document.querySelector('#messages')).overflowY}));if(layout.overflow||layout.messages!=='visible')throw Error('Mobile scroll trap '+JSON.stringify(layout));
+await page.locator('#conversation-toggle').click();await page.waitForFunction(()=>document.querySelector('#messages').textContent.includes('I am ready.'),null,{timeout:10000});if(chat!==1||transcribe!==1)throw Error('Speech did not reach chat');await page.locator('#conversation-toggle').click();if(!await page.evaluate(()=>window.micStopped))throw Error('Microphone did not stop');await page.locator('#logout').click();await page.locator('#email').fill('dav');if(await page.locator('#workspace').isVisible())throw Error('Logged back in after logout');console.log('PASS explicit login, mobile page scroll, browser speech-service failure → cloud transcription → wake → chat, stop releases mic, logout stays out');await browser.close();})().catch(e=>{console.error(e);process.exit(1)});

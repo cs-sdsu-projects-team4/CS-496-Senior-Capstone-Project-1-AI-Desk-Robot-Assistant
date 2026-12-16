@@ -2,7 +2,7 @@
   "expo": {
     "name": "Talo",
     "slug": "talo-capstone",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "scheme": "talo",
@@ -21,7 +21,7 @@
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.VIBRATE"
       ],
-      "versionCode": 2
+      "versionCode": 3
     },
     "extra": {
       "note": "Native foreground speech input/output; robot pairing remains planned."

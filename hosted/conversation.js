@@ -16,6 +16,7 @@
     en: {
       start: "Start conversation",
       stop: "Stop conversation",
+      starting: "Starting microphone…",
       waiting: "Waiting for “Talo” · microphone on",
       active: "Listening · say your next message",
       thinking: "Thinking · you can say “hang up” to stop",
@@ -38,6 +39,7 @@
     ka: {
       start: "საუბრის დაწყება",
       stop: "საუბრის შეწყვეტა",
+      starting: "მიკროფონი ირთვება…",
       waiting: "ველოდები „ტალოს“ · მიკროფონი ჩართულია",
       active: "გისმენ · თქვი შემდეგი შეტყობინება",
       thinking: "ვფიქრობ · შესაწყვეტად თქვი „გათიშე“",
@@ -172,7 +174,7 @@
   function capture() {
     if (!state.enabled || recognition) return;
     const Recognition =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
+      window.TaloRecognition || window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
       stop("unsupported");
       return;
@@ -185,6 +187,7 @@
     current.interimResults = true;
     let finalText = "",
       finalAt = 0;
+    current.onsourcechange = () => { $("last-heard").textContent = document.documentElement.lang === "ka" ? "ღრუბლოვანი მიკროფონი · აუდიოს Gemini ამუშავებს" : "Cloud microphone · Gemini transcribes audio; pause after speaking"; };
     current.onstart = () => {
       if (epoch === generation)
         status(speaking ? "speaking" : state.active() ? "active" : "waiting");
@@ -196,6 +199,7 @@
         const result = event.results[i],
           text = result[0]?.transcript?.trim();
         if (!text) continue;
+        $("last-heard").textContent = t("heard") + text;
         const normalized = norm(text);
         if (speaking && normalized && norm(replyText).includes(normalized))
           continue;
@@ -223,7 +227,7 @@
       if (epoch !== generation) return;
       if (["no-speech", "aborted"].includes(event.error)) return;
       stop(
-        ["not-allowed", "service-not-allowed", "audio-capture"].includes(
+        ["not-allowed", "audio-capture"].includes(
           event.error,
         )
           ? "permission"
@@ -255,12 +259,13 @@
       $("consent").focus();
       return;
     }
+    window.taloVoice.stopDictation();
     state.start();
     generation++;
     window.taloConversationActive = true;
     $("speak").checked = true;
     $("conversation-toggle").textContent = t("stop");
-    status("waiting");
+    status("starting");
     capture();
     timer = setInterval(() => {
       if (!state.enabled) return;
@@ -291,6 +296,8 @@
       dispatch(text);
     }
   });
+  $("speech-service").addEventListener("change", () => stop());
+  window.addEventListener("talo:stop-conversation", () => { if (state.enabled) stop(); });
   window.addEventListener("talo:logout", () => stop());
   window.addEventListener("talo:native-background", () => stop());
   document.addEventListener("visibilitychange", () => {
