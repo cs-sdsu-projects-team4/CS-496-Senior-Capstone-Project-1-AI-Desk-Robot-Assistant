@@ -37,7 +37,7 @@ git diff --cached
 After reviewing the staged code, the owner can commit and push. Use the co-author trailers below for teammates who contributed to this change; repository collaborator access already exists independently of these credits.
 
 ```bash
-git commit -m "Add saved chat threads and restore mobile and browser voice playback" \
+git commit -m "Add Windows LAN demo, Android destinations and stable voice controls" \
   -m "Co-authored-by: Beka Kutsurua <110105024+Beka-Kutsurua@users.noreply.github.com>
 Co-authored-by: rafo-77 <156901424+rafo-77@users.noreply.github.com>
 Co-authored-by: Abajyan1234 <210424311+Abajyan1234@users.noreply.github.com>
@@ -75,3 +75,10 @@ New sign-ins start blank; history is navigable by account-owned threads with pag
 Android 0.2.2 forces native speech routing and permits inline audio. The phone native capture and TTS start/end checks passed. Its WebView capture failure was reproduced as NotReadableError, distinct from permission denial. The desktop browser reported zero installed voices. The new shared playback controller uses device/native voices or authenticated Gemini WAV fallback and reports failures. Microphone capture pauses during playback by default; optional voice interruption remains experimental. No speaker identification is implemented.
 
 Validation: 26 hosted Python tests, account/thread ownership PostgreSQL tests, isolated browser conversation/history tests, browser WAV playback/Stop/error tests, mobile TypeScript/lint and 20 Expo Doctor checks passed. Real Gemini voice generation returned valid WAV audio. Hosted code still needs the owner's commit/push and deployment. The assistant has not committed or pushed.
+
+
+## Windows / LAN presentation release
+
+Adds `Start Demo.cmd`, `Setup-Demo.ps1`, `local_demo.py`, `requirements-demo.txt` and `LOCAL_DEMO.md`. Shared UI supports local Ollama, SQLite accounts paired by a terminal code, private chat threads, offline Ryan playback and English Vosk transcription. Android 0.3.0 selects hosted or private-LAN HTTP destinations. A generated-manifest plugin permits cleartext LAN traffic while WebView navigation rejects public HTTP. Test on trusted private Wi-Fi only.
+
+Real Linux checks: Qwen2.5 1.5B answered a math question (~5 seconds cold), Ryan synthesized WAV audio, and offline Vosk transcribed a synthetic recording (it misheard the name Talo as hello, so wake recognition is not guaranteed). Starting conversation mode now immediately opens its active window. Windows setup is prepared but has not run on Windows. Details and limitations are in LOCAL_DEMO.md. No commits or pushes were made by the assistant.

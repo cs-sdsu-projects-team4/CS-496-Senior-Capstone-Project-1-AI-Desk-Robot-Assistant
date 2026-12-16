@@ -20,7 +20,8 @@ const configuredUrl = process.env.EXPO_PUBLIC_TALO_URL || "https://talo-assistan
 function validUrl(value: string): string | null {
   try {
     const url = new URL(value);
-    return url.protocol === "https:" &&
+    const privateHost = /^(?:localhost|127\.0\.0\.1|10\.(?:\d{1,3}\.){2}\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})$/.test(url.hostname);
+    return (url.protocol === "https:" || (url.protocol === "http:" && privateHost)) &&
       !url.username &&
       !url.password &&
       !url.hash &&
@@ -34,8 +35,8 @@ function validUrl(value: string): string | null {
 }
 export default function App() {
   const [failed, setFailed] = useState(false);
-  const [origin, setOrigin] = useState(validUrl(configuredUrl));
-  const [entry, setEntry] = useState(configuredUrl);
+  const [origin, setOrigin] = useState<string | null>(null);
+  const [entry, setEntry] = useState("");
   const [setupError, setSetupError] = useState(false);
   const web = useRef<WebView<object>>(null);
   const voice = useNativeVoice(origin, web);
@@ -61,13 +62,13 @@ export default function App() {
             keyboardDismissMode="on-drag"
           >
             <Text style={styles.title}>Talo</Text>
+            <Pressable accessibilityRole="button" style={styles.button} onPress={()=>{setEntry(configuredUrl);setOrigin(validUrl(configuredUrl));setFailed(false);}}><Text>Hosted website / ონლაინ ვებსაიტი</Text></Pressable>
+            <Text style={styles.text}>Local laptop / ლოკალური ლეპტოპი · same Wi-Fi</Text>
             <Text style={styles.text}>
-              Enter your team’s hosted Talo HTTPS address. Your account login
-              appears after connecting.
+              Enter the laptop address printed by Start Demo.cmd, such as http://192.168.1.10:8766. Use the pairing code shown on the laptop as your password.
             </Text>
             <Text style={styles.text}>
-              მიუთითე შენი გუნდის ტალოს HTTPS მისამართი. დაკავშირების შემდეგ
-              ანგარიშში შესვლას შეძლებ.
+              მიუთითე იმავე Wi-Fi ქსელში ჩართული ლეპტოპის მისამართი. შესასვლელად გამოიყენე ლეპტოპზე ნაჩვენები დაწყვილების კოდი.
             </Text>
             <TextInput
               accessibilityLabel="Talo HTTPS website / ტალოს HTTPS მისამართი"
@@ -78,14 +79,14 @@ export default function App() {
               keyboardType="url"
               returnKeyType="go"
               onSubmitEditing={connect}
-              placeholder="https://your-talo-site.onrender.com"
+              placeholder="http://192.168.1.10:8766"
               placeholderTextColor="#a69ab9"
               style={styles.input}
             />
             {setupError && (
               <Text style={styles.text}>
-                Enter a valid HTTPS origin without a path or credentials. /
-                მიუთითე სწორი HTTPS მისამართი ბილიკისა და პაროლის გარეშე.
+                Enter HTTPS or a private Wi-Fi HTTP address, without a path. /
+                მიუთითე HTTPS ან კერძო Wi-Fi ქსელის HTTP მისამართი, ბილიკის გარეშე.
               </Text>
             )}
             <Pressable
@@ -93,7 +94,7 @@ export default function App() {
               style={styles.button}
               onPress={connect}
             >
-              <Text>Connect / დაკავშირება</Text>
+              <Text>Connect to laptop / ლეპტოპთან დაკავშირება</Text>
             </Pressable>
           </ScrollView>
         </KeyboardAvoidingView>

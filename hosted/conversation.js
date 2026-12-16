@@ -247,7 +247,9 @@
       return;
     }
     window.taloVoice.stopDictation();
+    $("voice-interrupt").checked=false;
     state.start();
+    state.extend();
     generation++;
     window.taloConversationActive = true;
     $("speak").checked = true;
@@ -280,7 +282,7 @@
   window.addEventListener("talo:playback-end", () => {
     if(!state.enabled||!speaking)return;
     speaking=false;state.extend();status("active");
-    clearTimeout(restart);restart=setTimeout(capture,400);
+    clearTimeout(restart);restart=setTimeout(capture,1100);
   });
   window.addEventListener("talo:reply", (event) => {
     if (state.enabled) {

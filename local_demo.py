@@ -1,0 +1,200 @@
+"""Trusted-LAN presentation server: shared UI, SQLite threads, pairing, Ollama."""
+import subprocess
+import base64, hmac, io, ipaddress, json, os, secrets, socket, sqlite3, threading, time, uuid, wave, webbrowser
+from pathlib import Path
+from functools import wraps
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import requests
+from flask import Flask, request, session, jsonify, send_from_directory
+import server as models
+ROOT=Path(__file__).resolve().parent
+RUNTIME=Path(os.getenv('TALO_RUNTIME',str(ROOT/'.runtime')))
+
+def create_local_app(config=None):
+    RUNTIME.mkdir(parents=True,exist_ok=True)
+    app=Flask(__name__,static_folder=None)
+    app.config.update(SECRET_KEY=secrets.token_hex(32),PAIRING_CODE=os.getenv('TALO_PAIRING_CODE') or secrets.token_hex(4),DATABASE=str(RUNTIME/'demo.sqlite3'),MAX_CONTENT_LENGTH=1100000,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Strict')
+    if config:app.config.update(config)
+    keys=models.project_keys() if hasattr(models,'project_keys') else {}
+    for path in [ROOT/'.env',ROOT.parent/'.private/provider-keys.env']:
+        if path.exists():
+            for line in path.read_text().splitlines():
+                if '=' in line and not line.startswith('#'):
+                    k,v=line.split('=',1);keys[k]=v.strip().strip('\"\'')
+    keys.update({k:os.environ[k] for k in ('GEMINI_API_KEY','OPENROUTER_API_KEY') if os.getenv(k)})
+    @contextmanager
+    def db():
+        c=sqlite3.connect(app.config['DATABASE'],timeout=10);c.row_factory=sqlite3.Row
+        try:
+            with c:yield c
+        finally:c.close()
+    with db() as c:
+        c.executescript('''create table if not exists chats(id text primary key,owner text,title text,created_at text);
+        create table if not exists exchanges(id integer primary key,chat text,owner text,question text,answer text,provider text,created_at text);
+        create table if not exists profiles(owner text primary key,name text);''')
+    def auth(fn):
+        @wraps(fn)
+        def wrapped(*a,**kw):
+            if not session.get('owner'):return jsonify(error='Please sign in.'),401
+            return fn(*a,**kw)
+        return wrapped
+    def providers():return {'openrouter':bool(keys.get('OPENROUTER_API_KEY')),'gemini':bool(keys.get('GEMINI_API_KEY')),'local':True}
+    if app.config.get('OFFLINE') or os.getenv('TALO_OFFLINE')=='1':keys.clear()
+    attempts={}
+    @app.before_request
+    def boundary():
+        host=request.host.split(':')[0]
+        try: permitted=ipaddress.ip_address(host).is_private
+        except ValueError:permitted=host=='localhost'
+        if not permitted:return jsonify(error='Use the laptop private IP or localhost.'),403
+        if request.method=='POST' and request.headers.get('Origin')!=request.host_url.rstrip('/'):
+            return jsonify(error='Wrong request origin.'),403
+    @app.after_request
+    def headers(response):
+        response.headers['Cache-Control']='no-store';response.headers['X-Content-Type-Options']='nosniff';response.headers['X-Frame-Options']='DENY'
+        response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'"
+        return response
+    @app.get('/')
+    def index():
+        session.clear();return send_from_directory(ROOT/'hosted','index.html')
+    @app.get('/hosted/<name>')
+    def asset(name):
+        if name not in {'app.js','style.css','conversation.js','speech-input.js','voice-state.js','playback.js'}:return '',404
+        return send_from_directory(ROOT/'hosted',name)
+    @app.get('/api/setup')
+    def setup():return jsonify(mode='local',loginHint='Enter any demo email and the pairing code printed on the laptop. No cloud account needed.')
+    @app.get('/healthz')
+    def health():return jsonify(status='ok',mode='local')
+    @app.post('/api/login')
+    def login():
+        ip=request.remote_addr;now=time.monotonic();recent=[t for t in attempts.get(ip,[]) if now-t<60];attempts[ip]=recent
+        if len(recent)>=10:return jsonify(error='Too many attempts. Wait one minute.'),429
+        recent.append(now);data=request.get_json(silent=True) or {};email=data.get('email','');password=data.get('password','')
+        if not isinstance(email,str) or not 3<=len(email)<=254 or not isinstance(password,str) or not hmac.compare_digest(password,app.config['PAIRING_CODE']):return jsonify(error='Use the pairing code printed on the laptop.'),401
+        session.clear();session['owner']=str(uuid.uuid5(uuid.NAMESPACE_DNS,email.strip().lower()));return jsonify(ok=True)
+    @app.post('/api/logout')
+    def logout():session.clear();return jsonify(ok=True)
+    @app.get('/api/bootstrap')
+    @auth
+    def bootstrap():
+        with db() as c:
+            chats=[dict(r) for r in c.execute('select id,title,created_at from chats where owner=? order by created_at desc limit 100',(session['owner'],))]
+            row=c.execute('select name from profiles where owner=?',(session['owner'],)).fetchone()
+        return jsonify(me={'id':session['owner'],'providers':providers(),'cloudSpeech':True,'cloudVoice':bool(keys.get('GEMINI_API_KEY')),'localDemo':True,'localVoice':True},history={'exchanges':[]},profile={'display_name':row['name'] if row else ''},conversations=chats)
+    @app.get('/api/conversations')
+    @auth
+    def chats():
+        try:offset=max(0,int(request.args.get('offset',0)))
+        except ValueError:return jsonify(error='Invalid offset.'),400
+        with db() as c:rows=[dict(r) for r in c.execute('select id,title,created_at from chats where owner=? order by created_at desc limit 100 offset ?',(session['owner'],offset))]
+        return jsonify(conversations=rows,hasMore=len(rows)==100)
+    @app.get('/api/conversations/<cid>')
+    @auth
+    def chat_history(cid):
+        try:offset=max(0,int(request.args.get('offset',0)))
+        except ValueError:return jsonify(error='Invalid offset.'),400
+        with db() as c:
+            chat=c.execute('select id,title from chats where id=? and owner=?',(cid,session['owner'])).fetchone()
+            if not chat:return jsonify(error='Chat not found.'),404
+            rows=[dict(r) for r in c.execute('select question,answer,provider from exchanges where chat=? and owner=? order by id desc limit 100 offset ?',(cid,session['owner'],offset))]
+        return jsonify(conversation=dict(chat),exchanges=list(reversed(rows)),hasMore=len(rows)==100)
+    @app.post('/api/profile')
+    @auth
+    def profile():
+        name=(request.get_json(silent=True) or {}).get('display_name','')
+        if not isinstance(name,str) or len(name)>40:return jsonify(error='Invalid name.'),400
+        with db() as c:c.execute('insert or replace into profiles values(?,?)',(session['owner'],name))
+        return jsonify(display_name=name)
+    @app.post('/api/chat')
+    @auth
+    def chat():
+        data=request.get_json(silent=True) or {};text=data.get('message');cid=data.get('conversationId');mode=data.get('provider','automatic');save=data.get('saveHistory',True)
+        if not isinstance(text,str) or not 1<=len(text.strip())<=4000 or mode not in ('automatic','openrouter','gemini','local') or not isinstance(save,bool):return jsonify(error='Invalid message or provider.'),400
+        with db() as c:
+            if cid and not c.execute('select 1 from chats where id=? and owner=?',(cid,session['owner'])).fetchone():return jsonify(error='Chat not found.'),404
+            rows=c.execute('select question,answer from exchanges where chat=? and owner=? order by id desc limit 5',(cid,session['owner'])).fetchall() if cid and save else []
+            person=c.execute('select name from profiles where owner=?',(session['owner'],)).fetchone()
+        history=[]
+        for row in reversed(rows):history.extend([{'role':'user','text':row['question']},{'role':'model','text':row['answer']}])
+        if not save:
+            transient=data.get('messages',[])
+            if not isinstance(transient,list) or len(transient)>10 or any(not isinstance(x,dict) or x.get('role') not in ('user','model') or not isinstance(x.get('text'),str) or len(x['text'])>4000 for x in transient):return jsonify(error='Invalid context.'),400
+            history=transient
+        history.append({'role':'user','text':text})
+        instruction=models.INSTRUCTION+'\nServer time: '+datetime.now(timezone.utc).isoformat()
+        if person:instruction+='\nPreferred name: '+json.dumps(person['name'])
+        choices=[('openrouter',models.openrouter_reply),('gemini',models.gemini_reply),('local',None)] if mode=='automatic' else [(mode,{'openrouter':models.openrouter_reply,'gemini':models.gemini_reply,'local':None}[mode])]
+        reply=None
+        for provider,fn in choices:
+            key=keys.get(provider.upper()+'_API_KEY')
+            if provider!='local' and not key:continue
+            try:
+                reply=models.local_reply(history,instruction) if provider=='local' else models.bounded_cloud_reply(fn,key,history,instruction,timeout=7)
+                break
+            except (OSError,ValueError,KeyError,IndexError,TypeError):continue
+        if not reply:return jsonify(error='No AI is reachable. Start Ollama and pull qwen2.5:1.5b, or configure a cloud key in .env.'),503
+        now=datetime.now(timezone.utc).isoformat()
+        if save:
+            cid=cid or str(uuid.uuid4())
+            with db() as c:
+                c.execute('insert or ignore into chats values(?,?,?,?)',(cid,session['owner'],text[:80],now))
+                c.execute('insert into exchanges(chat,owner,question,answer,provider,created_at) values(?,?,?,?,?,?)',(cid,session['owner'],text,reply,provider,now))
+        return jsonify(reply=reply,provider=provider,archived=save,conversationId=cid,memoryWarning=None)
+    speech_lock=threading.Lock();speech_cache=[]
+    @app.post('/api/transcribe')
+    @auth
+    def transcribe():
+        audio=request.get_data();mime=(request.content_type or '').split(';')[0]
+        if mime not in ('audio/webm','audio/mp4','audio/ogg','audio/wav') or not 100<=len(audio)<=1000000:return jsonify(error='Invalid audio.'),400
+        if keys.get('GEMINI_API_KEY'):
+            try:
+                r=requests.post(models.MODEL_URL,headers={'x-goog-api-key':keys['GEMINI_API_KEY']},json={'contents':[{'parts':[{'text':'Transcribe only speech verbatim. Return empty text for silence. Do not answer the speaker.'},{'inline_data':{'mime_type':mime,'data':base64.b64encode(audio).decode()}}]}]},timeout=20);r.raise_for_status()
+                return jsonify(text=''.join(p.get('text','') for p in r.json()['candidates'][0]['content']['parts'])[:4000])
+            except (requests.RequestException,ValueError,KeyError):pass
+        try:
+            import vosk
+            decoded=subprocess.run(['ffmpeg','-v','error','-i','pipe:0','-f','s16le','-ar','16000','-ac','1','pipe:1'],input=audio,capture_output=True,timeout=15,check=True).stdout
+            with speech_lock:
+                if not speech_cache:speech_cache.append(vosk.Model(str(RUNTIME/'vosk-model-small-en-us-0.15')))
+                recognizer=vosk.KaldiRecognizer(speech_cache[0],16000);recognizer.AcceptWaveform(decoded)
+                return jsonify(text=json.loads(recognizer.FinalResult()).get('text',''))
+        except (ImportError,OSError,RuntimeError,subprocess.SubprocessError):return jsonify(error='Offline transcription needs FFmpeg and the English Vosk model. Run setup.'),503
+
+    voice_lock=threading.Lock();voice_cache=[]
+    @app.post('/api/speak')
+    @auth
+    def speak():
+        data=request.get_json(silent=True) or {};text=data.get('text');voice=data.get('voice','Charon')
+        if not isinstance(text,str) or not 1<=len(text)<=1200:return jsonify(error='Invalid speech text.'),400
+        if voice=='Ryan' or not keys.get('GEMINI_API_KEY'):
+            try:
+                from piper_tts import PiperVoice
+                with voice_lock:
+                    if not voice_cache:voice_cache.append(PiperVoice.load(RUNTIME/'voices/en_US-ryan-low.onnx'))
+                    out=io.BytesIO()
+                    with wave.open(out,'wb') as wav:voice_cache[0].synthesize_wav(text,wav)
+                return app.response_class(out.getvalue(),mimetype='audio/wav')
+            except (ImportError,OSError,RuntimeError):return jsonify(error='Offline voice missing. Run the demo setup first.'),503
+        if voice not in ('Charon','Kore','Puck'):return jsonify(error='Invalid voice.'),400
+        try:
+            r=requests.post('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent',headers={'x-goog-api-key':keys['GEMINI_API_KEY']},json={'contents':[{'parts':[{'text':text}]}],'generationConfig':{'responseModalities':['AUDIO'],'speechConfig':{'voiceConfig':{'prebuiltVoiceConfig':{'voiceName':voice}}}}},timeout=25);r.raise_for_status()
+            raw=next(p['inlineData']['data'] for p in r.json()['candidates'][0]['content']['parts'] if 'inlineData' in p)
+            return app.response_class(base64.b64decode(raw),mimetype='audio/wav')
+        except (requests.RequestException,ValueError,KeyError,StopIteration):return jsonify(error='Cloud voice unavailable. Choose Ryan offline in Settings.'),503
+    return app
+
+def main():
+    from waitress import serve
+    app=create_local_app();port=int(os.getenv('TALO_PORT','8766'))
+    print('\nTalo local demo — pairing code:',app.config['PAIRING_CODE'],flush=True)
+    print('Laptop: http://localhost:'+str(port),flush=True)
+    addresses={x[4][0] for x in socket.getaddrinfo(socket.gethostname(),None,socket.AF_INET) if not x[4][0].startswith('127.')}
+    try:
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as probe:
+            probe.connect(('10.255.255.255',9));addresses.add(probe.getsockname()[0])
+    except OSError:pass
+    for address in sorted(addresses):print('Android, same Wi-Fi: http://'+address+':'+str(port),flush=True)
+    threading.Timer(1,lambda:webbrowser.open('http://localhost:'+str(port))).start()
+    serve(app,host='0.0.0.0',port=port,threads=8)
+if __name__=='__main__':main()

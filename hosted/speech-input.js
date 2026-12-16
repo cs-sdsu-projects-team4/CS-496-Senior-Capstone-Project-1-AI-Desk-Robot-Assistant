@@ -97,7 +97,7 @@
       if (!Native) { if (cloudAvailable && navigator.mediaDevices && window.MediaRecorder) fallback(); else {this.onerror?.({error:'service-not-allowed'});this.running=false;this.onend?.({});} return; }
       const native = this.inner = new Native();
       native.lang=this.lang; native.continuous=this.continuous; native.interimResults=this.interimResults;
-      for (const event of ['start','result','speechstart']) native['on'+event] = e => { if(this.running && this.inner===native) this['on'+event]?.(e); };
+      for (const event of ['start','result','speechstart']) native['on'+event] = e => { if(this.running && this.inner===native) (event!=='result'||!window.TaloPlayback||window.TaloPlayback.micAllowed())&&this['on'+event]?.(e); };
       native.onend = e => {if(this.running && this.inner===native){this.running=false;this.onend?.(e);}};
       native.onerror = e => {
         if (!this.running || this.inner!==native) return;

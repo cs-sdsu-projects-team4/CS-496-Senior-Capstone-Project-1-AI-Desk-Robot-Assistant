@@ -86,3 +86,8 @@ The matching hosted update requires explicit sign-in on every page load and adds
 The companion selects native phone speech and disables the browser-only cloud microphone option. The HONOR WebView could not start its audio source even with RECORD_AUDIO granted; the native speech service successfully started/stopped and native TTS reported start/end. Inline media playback is enabled for hosted fallback audio. Remote WebView debugging is off by default; a temporary diagnostic build was used for these checks. Native speech may still use the phone vendor's online recognition service; it is not a guarantee of offline recognition.
 
 The matching hosted update adds a fresh thread on sign-in, private saved-chat navigation, visible Test voice / Read reply actions, and browser cloud TTS fallback. It requires the owner's source push and deployment; replacing the APK alone does not deploy those changes.
+
+
+### Companion 0.3.0 presentation destinations
+
+Startup offers Hosted website or a private-LAN laptop address. Run Start Demo.cmd on Windows, then enter the printed http://private-IP:8766 address and pair using the terminal code. A config plugin generates Android's cleartext-traffic permission; App.tsx restricts HTTP destinations to private IPv4/localhost addresses and navigation to the selected origin. Both modes share hosted/ UI assets and native phone speech. Browser-only cloud audio capture stays disabled inside the companion. Local and hosted history are separate. See LOCAL_DEMO.md for setup and verified limits.

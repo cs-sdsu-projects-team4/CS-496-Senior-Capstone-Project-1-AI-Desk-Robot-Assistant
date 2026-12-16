@@ -4,6 +4,8 @@
   let user = null,
     busy = false,
     version = 0;
+  const uniqueDraft=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,"0")).join("");
+  const draftViews=new Map();let draftId="draft:"+uniqueDraft();
   let transientHistory = [], currentConversation = null, savedConversations = [], lastReply = "", messageOffset = 0;
   let recognition = null,
     activeRequest = null;
@@ -166,6 +168,7 @@
   };
   $("language").onchange = () => {
     translate();
+    configureMicrophone();
     try {
       localStorage.setItem("talo-hosted-language", $("language").value);
     } catch (_) {}
@@ -194,6 +197,7 @@
     user = null;
     window.taloCloudSpeech?.(false);
     window.TaloPlayback?.configure(false);
+    draftViews.clear();draftId="draft:"+uniqueDraft();
     currentConversation = null; savedConversations = []; lastReply = "";
     $("read-reply").disabled=true;
     window.dispatchEvent(new Event("talo:logout"));
@@ -246,7 +250,11 @@
     window.taloCloudSpeech?.(me.cloudSpeech === true);
     window.TaloPlayback.configure(me.cloudSpeech === true);
     currentConversation = null; savedConversations = bootstrap.conversations || []; lastReply = "";
-    renderChats(); voices();
+    const localOption=$("provider").querySelector('[value="local"]');
+    if(me.localDemo && !localOption){const option=document.createElement("option");option.value="local";option.textContent="Local AI · Ollama";$("provider").append(option);}
+    else if(!me.localDemo)localOption?.remove();
+    if(me.localDemo)$("provider").value="local";
+    renderChats(); voices();configureMicrophone();
     $("older-messages").hidden=true;
     $("chat-sidebar").open=matchMedia("(min-width:1100px)").matches;
     transientHistory = [];
@@ -325,6 +333,7 @@
       lastReply = answer.reply;
       $("read-reply").disabled=false;
       if (answer.archived && answer.conversationId && !currentConversation) {
+        draftViews.delete(draftId);
         currentConversation = answer.conversationId;
         savedConversations.unshift({id:currentConversation,title:text.slice(0,80)});
         renderChats();
@@ -473,6 +482,10 @@
     },
   });
   function configureMicrophone() {
+    if(user?.localDemo){
+      $("speech-service").querySelector('[value="cloud"]').textContent="Laptop speech recognition · cloud or offline English";
+      document.querySelector('[data-i18n="cloudSpeechNotice"]').textContent="Laptop recognition uses Gemini if configured, otherwise offline English Vosk. Phone speech uses the native phone service. Microphone audio is not saved.";
+    }
     const native=Boolean(window.__taloNativeInstalled);
     $("speech-service").querySelector('[value="cloud"]').disabled=native;
     if(native){
@@ -495,7 +508,8 @@
   $("speak").onchange = () => {
     if (!$("speak").checked) stopSpeech();
   };
-  $("volume").oninput = stopSpeech;
+  $("volume").oninput = () => {stopSpeech();$("volume-shortcut").textContent=($("language").value==="ka"?"ხმა":"Volume")+" · "+Math.round(Number($("volume").value)*100)+"%";};
+  $("volume-shortcut").onclick=()=>{$("settings-dialog").showModal();$("volume").focus();};
   function voices() {
     $("speak").disabled = false;
     const selected = $("voice").value;
@@ -513,7 +527,8 @@
     if (user?.cloudSpeech) for (const name of ["Kore", "Puck", "Charon"]) {
       const option = document.createElement("option"); option.value = "cloud:" + name; option.textContent = name + " · Gemini voice"; $("voice").append(option);
     }
-    $("voice").value = selected;
+    if(user?.localVoice){const option=document.createElement("option");option.value="cloud:Ryan";option.textContent="Ryan · offline male voice";$("voice").append(option);}
+    $("voice").value = selected || (user?.localVoice && !user?.cloudVoice ? "cloud:Ryan" : user?.cloudSpeech ? "cloud:Charon" : "");
   }
   voices();
   configureMicrophone();
@@ -539,14 +554,20 @@
   function renderChats() {
     $("chat-list").replaceChildren();
     $("older-chats").hidden = savedConversations.length < 100;
-    for (const chat of savedConversations) {
+    for (const chat of [...[...draftViews.values()].filter(d=>!d.cid).map(d=>({id:d.id,title:d.title})),...savedConversations]) {
       const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent=chat.title;
-      button.setAttribute("aria-current",String(chat.id===currentConversation));
+      button.setAttribute("aria-current",String(chat.id===(currentConversation||draftId)));
       button.onclick=()=>openChat(chat.id);$("chat-list").append(button);
     }
     if(!savedConversations.length){const empty=document.createElement("p");empty.className="hint";empty.textContent=t("noSavedChats");$("chat-list").append(empty);}
   }
+  function snapshotView(){
+    if(!$("messages").children.length&&!$("message").value)return;
+    const id=currentConversation||draftId;
+    draftViews.set(id,{id,cid:currentConversation,title:$("messages").firstChild?.textContent?.slice(0,60)||"Draft",rows:[...$("messages").children].map(el=>({text:el.textContent,role:el.classList.contains("user")?"user":"assistant"})),input:$("message").value,history:transientHistory.slice(),lastReply,offset:messageOffset});
+  }
   function freshChat() {
+    snapshotView();draftId="draft:"+uniqueDraft();
     window.dispatchEvent(new Event("talo:stop-conversation"));
     window.taloVoice.cancel();stopRecognition();currentConversation=null;transientHistory=[];lastReply="";
     $("older-messages").hidden=true;messageOffset=0;$("read-reply").disabled=true;
@@ -555,6 +576,8 @@
   async function openChat(id) {
     freshChat();const generation=version;
     try {
+      const cached=draftViews.get(id);
+      if(cached){currentConversation=cached.cid;draftId=id;transientHistory=cached.history.slice();lastReply=cached.lastReply;messageOffset=cached.offset;for(const row of cached.rows)message(row.text,row.role);$("message").value=cached.input;$("read-reply").disabled=!lastReply;renderChats();return;}
       const data=await api("/api/conversations/"+encodeURIComponent(id));
       if(generation!==version)return;
       currentConversation=id;
@@ -586,4 +609,5 @@
   $("close-settings").onclick = () => $("settings-dialog").close();
   // Login is always explicit. Never promote an old cookie while the user types.
   loggedOut();
+  fetch('/api/setup').then(r=>r.ok?r.json():null).then(info=>{if(info?.mode==='local'){document.querySelector('[data-i18n="loginHint"]').textContent=info.loginHint;}}).catch(()=>{});
 })();

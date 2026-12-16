@@ -2,7 +2,7 @@
   "expo": {
     "name": "Talo",
     "slug": "talo-capstone",
-    "version": "0.2.2",
+    "version": "0.3.0",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "scheme": "talo",
@@ -21,7 +21,7 @@
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.VIBRATE"
       ],
-      "versionCode": 4
+      "versionCode": 5
     },
     "extra": {
       "note": "Native foreground speech input/output; robot pairing remains planned."
@@ -33,7 +33,8 @@
           "microphonePermission": "Allow Talo to hear your requests while conversation mode is on.",
           "speechRecognitionPermission": "Allow Talo to recognize your requests. Recognition may use your device speech service."
         }
-      ]
+      ],
+      "./plugins/withLocalNetwork.js"
     ]
   }
 }

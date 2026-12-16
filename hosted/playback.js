@@ -1,14 +1,15 @@
 /* One playback owner for native voices, browser voices and cloud audio. */
 (() => {
   let epoch=0, controller=null, audio=null, utterance=null, objectUrl=null, cloud=false, playing=false;
+  let quietUntil=0;
   const $=id=>document.getElementById(id);
   const event=(name,detail={})=>window.dispatchEvent(new CustomEvent('talo:playback-'+name,{detail}));
   function stop() {
-    epoch++;playing=false;controller?.abort();controller=null;
+    const wasPlaying=playing;epoch++;playing=false;controller?.abort();controller=null;
     if(audio){audio.pause();audio.src='';audio=null;}
     if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}
     window.speechSynthesis?.cancel();utterance=null;
-    event('end',{canceled:true});
+    if(wasPlaying)quietUntil=Date.now()+1000;event('end',{canceled:true});
   }
   function device(text,voice,volume,lang,generation) {
     return new Promise((resolve,reject)=>{
@@ -24,7 +25,7 @@
   }
   async function remote(text,voice,volume,generation){
     controller=new AbortController();
-    const response=await fetch('/api/speak',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,voice:voice.startsWith('cloud:')?voice.slice(6):'Kore'}),signal:controller.signal});
+    const response=await fetch('/api/speak',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,voice:voice.startsWith('cloud:')?voice.slice(6):'Charon'}),signal:controller.signal});
     if(!response.ok){const error=await response.json();throw new Error(error.error||'Cloud voice is unavailable.');}
     const blob=await response.blob();if(generation!==epoch)return;
     objectUrl=URL.createObjectURL(blob);audio=new Audio(objectUrl);audio.volume=volume;
@@ -55,7 +56,7 @@
         await remote(chunk,voice,volume,generation);
       }
     }catch(error){if(generation===epoch)event('error',{message:error.message});}
-    finally{if(generation===epoch){playing=false;event('end',{canceled:false});}}
+    finally{if(generation===epoch){playing=false;quietUntil=Date.now()+1000;event('end',{canceled:false});}}
   }
-  window.TaloPlayback={stop,speak,active:()=>playing,configure:available=>{cloud=available;}};
+  window.TaloPlayback={stop,speak,active:()=>playing,micAllowed:()=>!playing&&Date.now()>=quietUntil,configure:available=>{cloud=available;}};
 })();

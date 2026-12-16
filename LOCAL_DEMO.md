@@ -1,0 +1,32 @@
+# Talo presentation demo
+
+## Windows laptop
+
+Clone/download the repository, open its folder, and double-click **Start Demo.cmd** (or run `".\Start Demo.cmd"` in PowerShell). Requires Windows with winget (App Installer). The first setup needs internet and downloads Python 3.12, Ollama, Qwen2.5 1.5B (~1 GB), FFmpeg, Piper/Ryan voice and the English Vosk speech model. Later launches reuse the downloaded dependencies. Setup stops on errors rather than pretending success. Windows setup has been prepared and reviewed but has not been executed on a Windows machine in this session.
+
+Allow Python through Windows Firewall for **Private networks** when prompted. Keep the terminal open. It prints a pairing code and addresses:
+
+- Laptop: http://localhost:8766
+- Android on the same Wi-Fi: http://YOUR-LAPTOP-PRIVATE-IP:8766
+
+Use any demo email and the printed pairing code as the password. There is no Supabase/cloud-account dependency for local login or history. Different email labels have separate local histories. New logins begin blank; saved conversations remain in the sidebar. In Settings, select **Local AI · Ollama** to test the local model. Automatic tries configured cloud providers first, then Ollama. Cloud keys are optional: put them in an ignored `.env` file using the names OPENROUTER_API_KEY and GEMINI_API_KEY. Never commit that file.
+
+## Android
+
+Companion 0.3.0 opens a destination chooser: Hosted website or a local laptop URL. For LAN mode, enter the private address printed by the server and connect. Private Wi-Fi HTTP is accepted by the companion; arbitrary public HTTP addresses are rejected. Use a trusted private network, and do not forward the port to the internet. Native phone speech works independently of browser secure-context restrictions, but the phone's speech service may itself require internet. A normal phone browser on HTTP can type/chat; its microphone may be blocked. Laptop localhost supports browser microphone capture.
+
+## Voices and interruptions
+
+Online clients default to **Charon**, the same male Gemini voice, with volume available through the visible Volume button. Local demo also offers **Ryan**, a downloaded male offline voice served by the laptop, identical on the laptop and connected Android. Ryan is English-only and differs from Charon; exact offline/cloud voice identity is not promised. For fully offline testing select Ryan explicitly. Gemini voice and transcription require provider quota.
+
+The microphone pauses during speech and briefly afterward to prevent the assistant hearing its own replies. Use **Stop speaking** to interrupt; hands-free barge-in is disabled for this presentation build. Background TV is not speaker-identified: turn conversation mode off when not addressing Talo.
+
+## Linux development
+
+Create a virtual environment, install `requirements-demo.txt`, install FFmpeg and Ollama, and download the same model/voice/Vosk assets. Run `python local_demo.py`. Runtime assets/history are ignored under `.runtime/`. The older `server.py` remains a separate localhost-only prototype.
+
+Ryan attribution: rhasspy/piper-voices `en_US-ryan-low`, RyanSpeech dataset, CC BY-NC-SA 4.0. Model card is downloaded beside the voice. This setup is for the noncommercial capstone demo.
+
+## Boundaries
+
+First-time installation requires internet. Fully offline answers and playback work after assets are downloaded; English offline transcription uses Vosk/FFmpeg on the laptop. Georgian offline speech is not supplied. The local model can make mistakes and can take several seconds, especially on first load. The robot connection remains simulated. Local server state is independent of hosted state.

@@ -1,4 +1,6 @@
-# Robot Assistant
+# Talo
+
+For the Windows/Wi-Fi presentation setup, start with [LOCAL_DEMO.md](LOCAL_DEMO.md) and run **Start Demo.cmd**. Android 0.3.0 offers Hosted and Local laptop destinations.
 
 ## Talo: product and technology overview
 
@@ -133,3 +135,10 @@ Migration `003_conversations.sql` adds private conversation ownership, a composi
 Speech playback pauses recognition by default to avoid capturing Talo's own voice. Stop speaking interrupts immediately. Experimental voice interruption can be enabled in Settings; use headphones to reduce feedback. The app does not identify speakers or reliably distinguish background TV from the user.
 
 Android 0.2.2 selects native phone speech instead of embedded WebView recording. On the HONOR, native capture/playback start/end checks passed, while browser capture returned NotReadableError (Could not start audio source) despite granted Android permission. The website now distinguishes capture/service/session errors from denied permission. Browser regression tests cover blank sign-in, reopening history, transcription, OpenRouter availability, and Android microphone routing. A separate playback regression exercises actual browser WAV loading/playback and cancellation with no installed device voices.
+
+
+### Presentation stabilization
+
+The shared interface preserves active chat drafts when browsing saved chats and provides a visible Volume shortcut. Online voice defaults to the male Charon voice. Local demo offers downloaded Ryan for offline English playback; the same laptop-generated audio plays on every connected client. Strict microphone suspension during playback plus a short echo guard prevents self-transcription; barge-in is disabled in this build. Starting conversation mode explicitly opens a 30-second listening window before returning to wake-name standby.
+
+Hosted exchanges, chat threads, and remembered-name profiles were cleared at the owner's request; accounts and provider credentials were preserved. The older local prototype history/facts were also cleared. New demo state uses the ignored `.runtime` directory. Development chat and project materials were not erased.
