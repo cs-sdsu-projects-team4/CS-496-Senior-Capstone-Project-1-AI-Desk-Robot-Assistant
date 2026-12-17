@@ -80,6 +80,22 @@ class HostedTests(unittest.TestCase):
             self.assertEqual(remote.call_count,1)
             self.assertEqual(ai.call_args.args[2],context + [{"role":"user","text":"Hi"}])
 
+    def test_empty_cloud_reply_falls_back_to_gemini(self):
+        self.app.config['GEMINI_API_KEY'] = 'test-gemini-key'
+        with patch('hosted_app.requests.request', return_value=self.response({'id':USER_A})), patch('hosted_app.providers.bounded_cloud_reply', side_effect=['  ', 'Gemini answer']) as ai:
+            result=self.client.post('/api/chat',json={'message':'Hi','consent':True,'saveHistory':False},headers={'Origin':ORIGIN})
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json['provider'],'gemini')
+        self.assertEqual(result.json['reply'],'Gemini answer')
+        self.assertEqual(ai.call_count,2)
+
+    def test_empty_cloud_replies_report_unavailable(self):
+        self.app.config['GEMINI_API_KEY'] = 'test-gemini-key'
+        with patch('hosted_app.requests.request', return_value=self.response({'id':USER_A})), patch('hosted_app.providers.bounded_cloud_reply', side_effect=['', None]):
+            result=self.client.post('/api/chat',json={'message':'Hi','consent':True,'saveHistory':False},headers={'Origin':ORIGIN})
+        self.assertEqual(result.status_code,502)
+        self.assertIn('unavailable',result.json['error'])
+
     def test_audio_requires_authentication(self):
         self.client.delete_cookie('talo_access',path='/api')
         with patch('hosted_app.requests.post') as speech:

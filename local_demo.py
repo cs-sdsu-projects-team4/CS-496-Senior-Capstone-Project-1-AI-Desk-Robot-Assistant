@@ -144,7 +144,8 @@ def create_local_app(config=None):
             if provider!='local' and not key:continue
             try:
                 reply=models.local_reply(history,instruction) if provider=='local' else models.bounded_cloud_reply(fn,key,history,instruction,timeout=7)
-                break
+                if isinstance(reply,str) and reply.strip():break
+                reply=None
             except (OSError,ValueError,KeyError,IndexError,TypeError):continue
         if not reply:return jsonify(error='No AI is reachable. Start Ollama and pull qwen2.5:1.5b, or configure a cloud key in .env.'),503
         now=datetime.now(timezone.utc).isoformat()
@@ -277,8 +278,17 @@ def main():
             parser.exit(1, f'Rehearsal failed: {error}\n')
         return
 
-    from waitress import serve
+    from waitress import create_server
     app=create_local_app();port=int(os.getenv('TALO_PORT','8766'))
+    listener=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
+    try:
+        if os.name == 'nt':listener.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+        else:listener.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+        listener.bind(('0.0.0.0',port));listener.listen(128)
+        server=create_server(app,sockets=[listener],threads=8)
+    except OSError as error:
+        listener.close()
+        parser.exit(1, f'Could not start Talo on port {port}: {error}. Close the other server or choose another TALO_PORT.\n')
     print('\nTalo local demo — pairing code:',app.config['PAIRING_CODE'],flush=True)
     print('Laptop: http://localhost:'+str(port),flush=True)
     addresses={x[4][0] for x in socket.getaddrinfo(socket.gethostname(),None,socket.AF_INET) if not x[4][0].startswith('127.')}
@@ -289,5 +299,6 @@ def main():
     for address in sorted(addresses):print('Android, same Wi-Fi: http://'+address+':'+str(port),flush=True)
     threading.Thread(target=warm_local_model, daemon=True).start()
     threading.Timer(1,lambda:webbrowser.open('http://localhost:'+str(port))).start()
-    serve(app,host='0.0.0.0',port=port,threads=8)
+    try:server.run()
+    finally:server.close()
 if __name__=='__main__':main()

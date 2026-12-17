@@ -1,5 +1,9 @@
 # Talo hosting and release status
 
+## Latest local changes awaiting publication
+
+The public service responds to its health check, but its frontend differs from this working copy. The shared interface changes and hosted provider-fallback fix take effect on the public website only after the owner reviews, commits, pushes and deploys them. Automatic deployment is disabled in `render.yaml`; check the Render dashboard's current configuration before deploying. The Android companion loads its selected website or laptop server, so the same shared interface changes appear there once that server is updated. The current installed Android 0.3.0 APK does not include the website source and does not itself publish it.
+
 ## Current status
 
 Talo is now deployed at **https://talo-assistant.onrender.com** on Render's **$0/month Free** plan. Service: `srv-dch3de7lot8c739qh00g`; initial deployment: `dep-dch3df7lot8c739qh2j0`, source revision `9ab5fed` (pushed by the owner). Render reports Deploy succeeded / Live. `/healthz` returns HTTP 200 with hosted mode. The public login page loads; protected account/history/profile/chat endpoints reject unauthenticated requests, and cross-origin POST requests return 403.

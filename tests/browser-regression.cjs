@@ -1,6 +1,6 @@
 const {chromium}=require(process.env.TALO_PLAYWRIGHT_MODULE || 'playwright-core');
 const fs=require('fs');const root=require('path').resolve(__dirname,'../hosted');
-(async()=>{const browser=await chromium.launch({executablePath:'/usr/bin/brave',headless:true,args:['--no-sandbox']});const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});let me=0,chat=0,transcribe=0,rejectHistory=false,delayHistory=false;const errors=[];page.on("pageerror",e=>errors.push(e.message));
+(async()=>{const browser=await chromium.launch({executablePath:process.env.TALO_BROWSER_PATH||'/usr/bin/brave',headless:true,args:['--no-sandbox']});const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});let me=0,chat=0,transcribe=0,rejectHistory=false,delayHistory=false;const errors=[];page.on("pageerror",e=>errors.push(e.message));
 await page.addInitScript(()=>{
  class Native {start(){setTimeout(()=>this.onerror?.({error:'network'}),10)}abort(){}stop(){this.onend?.({})}}
  window.SpeechRecognition=Native;
@@ -28,7 +28,15 @@ if(dialogLayout.width>30||dialogLayout.overflow||!dialogLayout.labelVisible)thro
 await page.locator('#close-settings').click();
 const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>innerWidth,messages:getComputedStyle(document.querySelector('#messages')).overflowY}));if(layout.overflow||layout.messages!=='visible')throw Error('Mobile scroll trap '+JSON.stringify(layout));
 if(await page.locator('#messages').textContent())throw Error('Sign-in did not start blank');await page.evaluate(()=>{window.TaloPlayback.speak=async()=>{window.testSpoken=(window.testSpoken||0)+1;};});
-await page.locator('#conversation-toggle').click();await page.waitForFunction(()=>document.querySelector('#messages').textContent.includes('I am ready.'),null,{timeout:10000});if(chat!==1||transcribe!==1)throw Error('Speech did not reach chat');await page.locator('#conversation-toggle').click();if(!await page.evaluate(()=>window.micStopped))throw Error('Microphone did not stop');await page.locator('#dictate').click();await page.waitForFunction(()=>document.querySelector('#dictation-status').textContent.includes('Listening'));await page.waitForTimeout(220);await page.locator('#dictate').click();await page.waitForFunction(()=>document.querySelector('#message').value.includes('Talo how are you'));if(transcribe!==2||chat!==1)throw Error('Manual dictation stop lost audio or submitted automatically');
+await page.locator('#conversation-toggle').click();
+await page.evaluate(()=>{window.dispatchEvent(new Event('talo:playback-start'));window.dispatchEvent(new Event('talo:playback-end'));});
+if(!await page.locator('#conversation-status').textContent().then(s=>s.includes('Waiting for')))throw Error('Playback opened a follow-up window without a wake name');
+await page.locator('#conversation-toggle').click();
+await page.locator('#conversation-toggle').click();await page.waitForFunction(()=>document.querySelector('#messages').textContent.includes('I am ready.'),null,{timeout:10000});if(chat!==1||transcribe!==1)throw Error('Speech did not reach chat');
+const spokenDuringConversation=await page.evaluate(()=>window.testSpoken||0);
+await page.locator('#message').fill('A typed question');await page.locator('#send').click();await page.waitForFunction(()=>document.querySelectorAll('#messages .assistant').length===2);
+if(await page.evaluate(()=>window.testSpoken||0)!==spokenDuringConversation)throw Error('Typed answer spoke during conversation without opt-in');
+await page.locator('#conversation-toggle').click();if(!await page.evaluate(()=>window.micStopped))throw Error('Microphone did not stop');await page.locator('#dictate').click();await page.waitForFunction(()=>document.querySelector('#dictation-status').textContent.includes('Listening'));await page.waitForTimeout(220);await page.locator('#dictate').click();await page.waitForFunction(()=>document.querySelector('#message').value.includes('Talo how are you'));if(transcribe!==2||chat!==2)throw Error('Manual dictation stop lost audio or submitted automatically');
 await page.locator('#message').fill('unsent draft text');await page.locator('#new-chat').click();await page.locator('#chat-sidebar summary').click();await page.locator('#chat-list button').filter({hasText:'how are you'}).first().click();if(await page.locator('#message').inputValue()!=='unsent draft text')throw Error('Switching lost the active chat draft');await page.locator('#new-chat').click();if(await page.locator('#messages').textContent())throw Error('New chat not blank');await page.locator('#chat-sidebar').evaluate(el=>el.open=true);await page.locator('#chat-list button').filter({hasText:'Saved thread'}).click();await page.waitForFunction(()=>document.querySelector('#messages').textContent.includes('Earlier answer'));
 if(!await page.locator('#older-messages').isVisible())throw Error('Missing older messages control');
 await page.locator('#new-chat').click();
@@ -57,4 +65,11 @@ await saved.click();
 await page.locator('#new-chat').click();
 await page.waitForTimeout(500);
 if(await page.locator('#messages').textContent())throw Error('Superseded chat load replaced the new chat');
+const spokenBefore=await page.evaluate(()=>window.testSpoken||0);
+await page.locator('#message').fill('Typed question');await page.locator('#send').click();
+await page.waitForFunction(()=>document.querySelector('#messages').textContent.includes('I am ready.'));
+if(await page.evaluate(()=>window.testSpoken||0)!==spokenBefore)throw Error('Typed answer spoke without opt-in');
+await page.locator('#open-settings').click();await page.locator('#speak').check();await page.locator('#close-settings').click();
+await page.locator('#message').fill('Second typed question');await page.locator('#send').click();
+await page.waitForFunction(n=>(window.testSpoken||0)>n,spokenBefore);
 if(!await page.evaluate(()=>window.testSpoken>=1))throw Error('Reply voice was not requested');await page.evaluate(()=>{window.__taloNativeInstalled=true;window.dispatchEvent(new Event('talo:native-ready'));});if(!await page.locator('#speech-service option[value=cloud]').isDisabled())throw Error('Android offered broken WebView capture');if(await page.locator('#provider option[value=openrouter]').isDisabled())throw Error('OpenRouter disappeared');if(errors.length)throw Error(errors.join('; '));await page.locator('#logout').click();await page.locator('#email').fill('dav');if(await page.locator('#workspace').isVisible())throw Error('Logged back in after logout');console.log('PASS explicit login, mobile page scroll, browser speech-service failure → cloud transcription → wake → chat, stop releases mic, logout stays out');await browser.close();})().catch(e=>{console.error(e);process.exit(1)});

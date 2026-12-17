@@ -383,7 +383,8 @@ def create_app(config=None):
         for provider, key, fn in choices:
             try:
                 reply = providers.bounded_cloud_reply(fn, key, messages, instruction, timeout=6 if mode=='automatic' and provider=='openrouter' else 10)
-                break
+                if isinstance(reply, str) and reply.strip():
+                    break
             except (OSError, ValueError, KeyError, IndexError, TypeError):
                 continue
         else:

@@ -9,7 +9,8 @@
     beganActive = false,
     speechBegan = 0,
     queued = "",
-    speaking = false;
+    speaking = false,
+    resumeActive = false;
   const labels = {
     en: {
       start: "Start conversation",
@@ -107,11 +108,6 @@
   }
   function speak(text) {
     stopAudio();
-    if (!$("speak").checked) {
-      state.extend();
-      status("active");
-      return;
-    }
     void window.TaloPlayback.speak(text);
   }
 
@@ -239,7 +235,6 @@
     }
     window.taloVoice.stopDictation();
     state.start();
-    state.extend();
     generation++;
     window.taloConversationActive = true;
     $("conversation-toggle").textContent = t("stop");
@@ -263,6 +258,7 @@
   };
   window.addEventListener("talo:playback-start", () => {
     if(!state.enabled)return;
+    resumeActive=state.active();
     speaking=true;clearTimeout(restart);
     if(recognition){const old=recognition;recognition=null;old.abort();}
     beganActive=false;
@@ -272,11 +268,11 @@
   window.addEventListener("talo:playback-speaking", () => {if(state.enabled)status("speaking");});
   window.addEventListener("talo:playback-end", () => {
     if(!state.enabled||!speaking)return;
-    speaking=false;state.extend();status("active");
+    speaking=false;if(resumeActive)state.extend();resumeActive=false;status(state.active()?"active":"waiting");
     scheduleCapture(1100);
   });
   window.addEventListener("talo:reply", (event) => {
-    if (state.enabled) {
+    if (state.enabled && event.detail.fromConversation) {
       state.extend();
       if (!queued) speak(event.detail.reply);
     }

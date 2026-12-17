@@ -183,6 +183,9 @@ export function useNativeVoice(
           recognition.onstart = () => {
             if (generation === epoch.current) emit({ id, type: "start" });
           };
+          recognition.onspeechstart = () => {
+            if (generation === epoch.current) emit({ id, type: "speechstart" });
+          };
           recognition.onresult = (result) => {
             if (generation !== epoch.current) return;
             emit({
@@ -209,6 +212,7 @@ export function useNativeVoice(
             active.current = null;
             captureId.current = null;
             recognition.onstart = null;
+            recognition.onspeechstart = null;
             recognition.onresult = null;
             recognition.onerror = null;
             recognition.onend = null;

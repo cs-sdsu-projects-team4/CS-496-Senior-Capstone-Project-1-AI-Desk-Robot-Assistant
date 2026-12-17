@@ -11,6 +11,7 @@
     activeRequest = null;
   let chatLoad = null;
   let pendingMessage = null;
+  let voiceSubmission = false;
   let SpeechRecognition =
     window.TaloRecognition || window.SpeechRecognition || window.webkitSpeechRecognition;
   const translations = {
@@ -66,7 +67,7 @@
     consent: "ტალოს მეხსიერება · საუბრების ჩემს ანგარიშზე შენახვა",
     memoryLocation:
       "ტალო საუბრებს საკუთარ მონაცემთა ბაზაში ინახავს, Gemini-სა და OpenRouter-ისგან დამოუკიდებლად. სერვისის შეცვლისას შენახული მეხსიერება რჩება. ბოლო კონტექსტი არჩეულ სერვისს ეგზავნება.",
-    speak: "პასუხების გახმოვანება",
+    speak: "აკრეფილ შეტყობინებებზე პასუხების გახმოვანება",
     voice: "ხმა",
     volume: "ხმის სიმაღლე",
     stop: "გახმოვანების შეწყვეტა",
@@ -272,7 +273,13 @@
     const localOption=$("provider").querySelector('[value="local"]');
     if(me.localDemo && !localOption){const option=document.createElement("option");option.value="local";option.textContent="Local AI · Ollama";$("provider").append(option);}
     else if(!me.localDemo)localOption?.remove();
-    if(me.localDemo)$("provider").value="local";
+    if (me.localDemo) {
+      $("provider").value = "automatic";
+      $("provider").querySelector('[value="automatic"]').textContent =
+        $("language").value === "ka"
+          ? "ავტომატური · OpenRouter, Gemini, ლოკალური"
+          : "Automatic · OpenRouter, Gemini, local";
+    }
     if (me.offline && !window.__taloNativeInstalled) $("speech-service").value = "cloud";
     renderChats(); voices();configureMicrophone();
     $("older-messages").hidden=true;
@@ -325,6 +332,7 @@
     stopRecognition();
     const text = $("message").value.trim();
     if (!text) return;
+    const fromConversation = voiceSubmission;
     const generation = version;
     busy = true;
     activeRequest = new AbortController();
@@ -368,9 +376,9 @@
         answer.provider +
         (answer.memoryWarning ? " · " + t("memory") : "");
       window.dispatchEvent(
-        new CustomEvent("talo:reply", { detail: { reply: answer.reply } }),
+        new CustomEvent("talo:reply", { detail: { reply: answer.reply, fromConversation } }),
       );
-      if ($("speak").checked && !window.taloConversationActive) void window.TaloPlayback.speak(answer.reply);
+      if ($("speak").checked && !fromConversation) void window.TaloPlayback.speak(answer.reply);
     } catch (error) {
       if (generation === version) {
         $("chat-status").textContent = error.message;
@@ -488,7 +496,8 @@
     stopDictation: stopRecognition,
     send: (text) => {
       $("message").value = text;
-      $("chat-form").requestSubmit();
+      voiceSubmission = true;
+      try { $("chat-form").requestSubmit(); } finally { voiceSubmission = false; }
     },
     cancel: () => {
       version++;
@@ -538,7 +547,7 @@
   $("stop").onclick = stopSpeech;
   $("message").addEventListener("input", stopSpeech);
   $("speak").onchange = () => {
-    if (!$("speak").checked) stopSpeech();
+    if (!$("speak").checked && !window.taloConversationActive) stopSpeech();
   };
   $("volume").oninput = () => {stopSpeech();$("volume-shortcut").textContent=($("language").value==="ka"?"ხმა":"Volume")+" · "+Math.round(Number($("volume").value)*100)+"%";};
   $("volume-shortcut").onclick=()=>{$("settings-dialog").showModal();$("volume").focus();};

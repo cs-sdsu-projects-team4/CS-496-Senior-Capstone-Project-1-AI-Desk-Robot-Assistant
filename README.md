@@ -139,7 +139,7 @@ Android 0.2.2 selects native phone speech instead of embedded WebView recording.
 
 ### Presentation stabilization
 
-The shared interface preserves active chat drafts when browsing saved chats and provides a visible Volume shortcut. Online voice defaults to the male Charon voice. Local demo offers downloaded Ryan for offline English playback; the same laptop-generated audio plays on every connected client. Strict microphone suspension during playback plus a short echo guard prevents self-transcription; barge-in is disabled in this build. Starting conversation mode explicitly opens a 30-second listening window before returning to wake-name standby.
+The shared interface preserves active chat drafts when browsing saved chats and provides a visible Volume shortcut. Online voice defaults to the male Charon voice. Local demo offers downloaded Ryan for offline English playback; the same laptop-generated audio plays on every connected client. Strict microphone suspension during playback plus a short echo guard prevents self-transcription; barge-in is disabled in this build. Starting conversation mode waits for the wake name, then opens a 30-second follow-up window.
 
 Hosted exchanges, chat threads, and remembered-name profiles were cleared at the owner's request; accounts and provider credentials were preserved. The older local prototype history/facts were also cleared. New demo state uses the ignored `.runtime` directory. Development chat and project materials were not erased.
 
